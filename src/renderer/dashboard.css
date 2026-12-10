@@ -273,7 +273,6 @@ label,
   margin-inline: 16px;
 }
 .main-nav button {
-  position: relative;
   justify-content: flex-start;
   min-height: 44px;
   width: 100%;
@@ -291,16 +290,6 @@ label,
   color: var(--accent);
   background: var(--accent-soft);
   font-weight: 600;
-}
-.main-nav button.selected::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  border-radius: 8px 0 0 8px;
-  background: var(--accent);
 }
 .main-nav button span {
   min-width: 0;

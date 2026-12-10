@@ -7,12 +7,17 @@ const electron = 'data:text/javascript,' + encodeURIComponent(`
   import { EventEmitter } from 'node:events';
   export const screen = new EventEmitter(), powerMonitor = new EventEmitter();
   export const Menu = {}, Tray = {}, globalShortcut = {}, app = {}, ipcMain = {};
+  // 气泡的窗口事件和 IPC 使用最小替身，保留真实的输入状态切换路径。
   export class BrowserWindow extends EventEmitter {
     webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler() {}, send() {} });
     mouseEvents = [];
+    // 测试窗口始终有效，交互资格由 Companion 的就绪和可见状态决定。
     isDestroyed() { return false; }
     isVisible() { return true; }
+    // 层级与工作区设置由原生验收覆盖。
     setAlwaysOnTop() {}
+    setVisibleOnAllWorkspaces() {}
+    // 记录实际传给 Electron 的参数，区分穿透与移动转发。
     setIgnoreMouseEvents(ignore, options) { this.mouseEvents.push({ ignore, forward: options.forward }); }
   }
   export const nativeImage = { createFromPath: () => ({ isEmpty: () => false,
@@ -50,25 +55,28 @@ function mockWindow(initialBounds) {
   };
 }
 
-test('Windows 气泡创建及恢复穿透时均关闭 Electron 的鼠标转发', (t) => {
-  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
-  Object.defineProperty(process, 'platform', { value: 'win32' });
-  const pet = new Companion('input-test');
-  t.after(() => {
-    Object.defineProperty(process, 'platform', platform);
-    Companion.registry.delete(pet);
+// 验证三端从初始化到接收点击再恢复穿透，只有 Windows 全程关闭鼠标转发。
+for (const [system, forward] of [['win32', false], ['darwin', true], ['linux', true]]) {
+  test(`${system} 气泡创建及切换穿透时使用正确的鼠标转发参数`, (t) => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+    Object.defineProperty(process, 'platform', { value: system });
+    const pet = new Companion('input-test');
+    t.after(() => {
+      Object.defineProperty(process, 'platform', platform);
+      Companion.registry.delete(pet);
+    });
+    const bubble = pet.createWindow('bubble', { x: 0, y: 0, width: 100, height: 100 });
+    pet.ready.add('bubble');
+    pet.bubbleVisible = true;
+    pet.setInteractive('bubble', true);
+    pet.setInteractive('bubble', false);
+    assert.deepEqual(bubble.mouseEvents, [
+      { ignore: true, forward },
+      { ignore: false, forward },
+      { ignore: true, forward },
+    ]);
   });
-  const bubble = pet.createWindow('bubble', { x: 0, y: 0, width: 100, height: 100 });
-  pet.ready.add('bubble');
-  pet.bubbleVisible = true;
-  pet.setInteractive('bubble', true);
-  pet.setInteractive('bubble', false);
-  assert.deepEqual(bubble.mouseEvents, [
-    { ignore: true, forward: false },
-    { ignore: false, forward: false },
-    { ignore: true, forward: false },
-  ]);
-});
+}
 
 // 独立桌面锚点留在主屏，Codex 宿主始终位于副屏。
 async function fixture(t, follow = true) {
