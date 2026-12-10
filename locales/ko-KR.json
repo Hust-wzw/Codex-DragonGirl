@@ -1,6 +1,13 @@
 {
   "name": "한국어",
   "messages": {
+    "white-art.label": "흰옷 그림체",
+    "white-art.original": "원본",
+    "white-art.pencil": "굵은 색연필",
+    "white-art.papercut": "두꺼운 종이 공예",
+    "white-art.wool": "보송한 양모 펠트",
+    "white-art.knit": "촘촘한 니트 아플리케",
+    "white-art.enamel": "유선 칠보",
     "resets.both": "같은 날 두 유형",
     "resets.no-original-link": "원본 게시물 링크 없음",
     "resets.title": "리셋 추적",

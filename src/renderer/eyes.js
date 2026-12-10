@@ -7,6 +7,7 @@ import { SAD_TEAR_X, sadFrame, sadEyeWeight, sadBodyPose } from '../shared/sad.j
 import { SadEyes, loadSadArtwork } from './sad.js';
 import { tintedDragonPortrait } from './dragon-portrait.js';
 import { dragonEyeTone } from '../shared/dragon-gear.js';
+import { prepareWhiteBlink, whiteEyeResolution } from './white-blink.js';
 
 // 表情画布交回待机后留一个短拍，再从同一姿态恢复跟随和呼吸。
 const PREVIEW_REST_MS = 180;
@@ -122,7 +123,8 @@ export class EyeTracker {
     this.paintBody();
     // 只按实际显示密度创建眼区，放大区域后仍不在每帧处理原图全部像素。
     const resolution = this.nativeResolution ? 1
-      : Math.min(1, Math.max(0.2, model.rect.width / this.artwork.width * window.devicePixelRatio));
+      : image.whiteBlink ? whiteEyeResolution(model.rect.width, this.artwork.width)
+        : Math.min(1, Math.max(0.2, model.rect.width / this.artwork.width * window.devicePixelRatio));
     if (!reducedMotion && (!this.patches.length || resolution !== this.resolution || this.patchImage !== image)) {
       for (const { canvas } of this.patches) canvas.remove();
       this.resolution = resolution;
@@ -165,12 +167,13 @@ export class EyeTracker {
     context.imageSmoothingQuality = 'high';
     context.drawImage(image, eye.x, eye.y, eye.width, eye.height, 0, 0, canvas.width, canvas.height);
     const source = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    const fittedBlink = image.whiteBlink ? prepareWhiteBlink(image, eye, context, source) : null;
     const foreground = this.foregroundMask?.(source, canvas.width, canvas.height, eye)
       ?? (eye.fixedFaceEdge ? new Float32Array(canvas.width * canvas.height) : null);
     const output = context.createImageData(canvas.width, canvas.height);
     const gazeWeights = this.gazeMask?.(source, canvas.width, canvas.height, eye);
     const scaleX = canvas.width / eye.width, scaleY = canvas.height / eye.height;
-    const columns = this.onBlink ? null
+    const columns = this.onBlink || fittedBlink ? null
       : Array.from({ length: canvas.width }, (_, x) => blinkColumn(eye.x + (x + 0.5) / scaleX, eye));
     const pixels = [];
     for (let y = 0; y < canvas.height; y += 1) {
@@ -200,7 +203,7 @@ export class EyeTracker {
     this.character.append(canvas);
     const sparkles = this.supportsExpressions ? new EyeSparkles(eye, canvas.width, canvas.height, index) : null;
     const sad = this.sadArtwork ? new SadEyes(eye, canvas.width, canvas.height, index, this.sadArtwork) : null;
-    return { canvas, context, source, output, pixels, columns, eye, index, sparkles, sad, foreground, gazeWeights,
+    return { canvas, context, source, output, pixels, columns, eye, index, sparkles, sad, foreground, gazeWeights, fittedBlink,
       width: canvas.width, height: canvas.height, scaleX, scaleY };
   }
 
@@ -321,7 +324,7 @@ export class EyeTracker {
   paint() {
     // 独立眼皮决定何时完全盖住视线；未被盖住的瞳孔继续沿用同一个鼠标目标。
     const gazeCovered = this.onBlink?.(this.blink);
-    const closure = this.onBlink ? 0 : this.blink;
+    const blink = this.onBlink ? 0 : this.blink;
     const amount = this.expression.amount;
     const preview = this.dragonFace && amount > 0;
     this.onFace?.(preview ? this.expressionName : null, amount, this.expressionTime, this.expression);
@@ -329,7 +332,7 @@ export class EyeTracker {
       const { canvas, context, output, pixels, columns, eye, width, height, scaleX, scaleY } = patch;
       // 新眼神已在原画上完成合成，视线画布在预览结束后才恢复覆盖眼部。
       canvas.hidden = gazeCovered || preview
-        || (Math.hypot(this.current.x, this.current.y) < 0.002 && closure === 0 && amount === 0);
+        || (Math.hypot(this.current.x, this.current.y) < 0.002 && blink === 0 && amount === 0);
       if (canvas.hidden) continue;
       // 眼皮在上层单独播放。若瞳孔朝向未变，可直接显示上次绘好的眼区。
       if (this.gazeOnly) {
@@ -338,6 +341,9 @@ export class EyeTracker {
       }
       const renderer = this.expressionName === 'sad' ? patch.sad : patch.sparkles;
       const source = amount > 0 && renderer ? renderer.illuminate(patch.source, amount, this.expressionTime) : patch.source;
+      const fittedBlink = blink > 0 && patch.fittedBlink;
+      const closure = fittedBlink ? 0 : blink;
+      const gazeOpacity = fittedBlink ? 1 - blink : 1;
       // 带前景的眼区先清掉上一帧，固定的像素直接显示底下的原画。
       const masked = this.gazeMask || eye.fixedFaceEdge;
       if (masked && !this.gazeOnly) output.data.fill(0);
@@ -359,8 +365,8 @@ export class EyeTracker {
         } else {
           // 保持原有的眼部联动；贴着前发的眼睑闭合时，先把偏移收回脸内。
           const weight = eye.fixedFaceEdge ? gazeWeight * (1 - closure) : gazeWeight;
-          sx = Math.max(0, Math.min(width - 1, x - this.current.x * this.artwork.travel.x * scaleX * weight));
-          sy -= this.current.y * this.artwork.travel.y * scaleY * weight;
+          sx = Math.max(0, Math.min(width - 1, x - this.current.x * this.artwork.travel.x * scaleX * weight * gazeOpacity));
+          sy -= this.current.y * this.artwork.travel.y * scaleY * weight * gazeOpacity;
           if (closure > 0) {
             const column = Math.min(width - 2, Math.floor(sx)), mix = sx - column;
             const originalY = eye.y + (sy + 0.5) / scaleY;
@@ -386,7 +392,20 @@ export class EyeTracker {
         }
         output.data[index + 3] = 255;
       }
-      context.putImageData(output, 0, 0);
+      if (fittedBlink) {
+        const { morph, frame, gaze } = fittedBlink;
+        gaze.set(source);
+        frame.data.set(output.data);
+        for (const {index} of pixels) {
+          if (!output.data[index + 3]) continue;
+          gaze[index] = output.data[index];
+          gaze[index + 1] = output.data[index + 1];
+          gaze[index + 2] = output.data[index + 2];
+        }
+        morph.paint(frame.data, blink, gaze, true, this.current.x * this.artwork.travel.x * scaleX * gazeOpacity,
+          this.current.y * this.artwork.travel.y * scaleY * gazeOpacity, source);
+        context.putImageData(frame, 0, 0);
+      } else context.putImageData(output, 0, 0);
     }
     const name = amount > 0 ? this.expressionName : undefined;
     if (!this.supportsExpressions || this.character.dataset.expression === name) return;

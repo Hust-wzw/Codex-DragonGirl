@@ -1,6 +1,13 @@
 {
   "name": "繁體中文（中國台灣）",
   "messages": {
+    "white-art.label": "白衣畫風",
+    "white-art.original": "原版",
+    "white-art.pencil": "粗彩鉛",
+    "white-art.papercut": "硬卡紙",
+    "white-art.wool": "蓬鬆羊毛氈",
+    "white-art.knit": "細針織布貼",
+    "white-art.enamel": "掐絲琺瑯",
     "resets.both": "同日兩種",
     "resets.no-original-link": "沒有原文連結",
     "resets.title": "重設追蹤",

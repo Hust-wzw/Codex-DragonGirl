@@ -1,6 +1,13 @@
 {
   "name": "日本語",
   "messages": {
+    "white-art.label": "白い衣装の画風",
+    "white-art.original": "オリジナル",
+    "white-art.pencil": "太い色鉛筆",
+    "white-art.papercut": "厚紙の切り絵",
+    "white-art.wool": "ふわふわの羊毛フェルト",
+    "white-art.knit": "細編みニットアップリケ",
+    "white-art.enamel": "有線七宝",
     "resets.both": "同日に両方",
     "resets.no-original-link": "元の投稿へのリンクなし",
     "resets.title": "リセット追跡",

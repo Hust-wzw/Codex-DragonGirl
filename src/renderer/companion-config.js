@@ -1,6 +1,8 @@
 import { localizedFields, t } from '../shared/i18n.js';
 import { CHARACTERS, characterById } from '../shared/characters.js';
 import { DRAGON_GEAR, dragonEyeTone, dragonHairstyle, dragonOutfit } from '../shared/dragon-gear.js';
+import { WHITE_ART_STYLES, whiteArtStyleFor } from '../shared/white-art-style.js';
+import { syncSelects } from './select.js';
 import { KANNA_OUTFITS, kannaOutfit } from '../shared/kanna-outfits.js';
 import { loadDragonPortrait, paintDragonPortrait } from './dragon-portrait.js';
 import { EYE_ARTWORK } from '../shared/gaze.js';
@@ -92,6 +94,17 @@ export class CompanionConfigView {
     this.saveGear = saveGear;
     this.toast = toast;
     this.chooser = root.querySelector('#companion-chooser');
+    this.whiteStyle = root.querySelector('#dragon-white-art-style');
+    this.whiteStyleRow = root.querySelector('.dragon-white-style');
+    for (const id of WHITE_ART_STYLES) {
+      const option = new Option(t('white-art.' + id), id);
+      option.dataset.i18n = 'white-art.' + id;
+      this.whiteStyle.add(option);
+    }
+    this.whiteStyle.addEventListener('change', () => {
+      const itemId = this.whiteStyle.value;
+      void this.commit(() => this.saveGear({ characterId: 'dragon', slotId: 'white-art', itemId }));
+    });
     this.wardrobe = root.querySelector('.dragon-wardrobe');
     this.columns = [root.querySelector('#dragon-equipment-left'), root.querySelector('#dragon-equipment-right')];
     this.picker = root.querySelector('.dragon-gear-picker');
@@ -154,6 +167,7 @@ export class CompanionConfigView {
     delete this.portrait.dataset.hairstyle;
     delete this.portrait.dataset.outfit;
     delete this.portrait.dataset.tone;
+    delete this.portrait.dataset.whiteArtStyle;
     this.eyeTone = undefined;
     this.preview = null;
 
@@ -349,6 +363,8 @@ export class CompanionConfigView {
   update(settings) {
     this.settings = settings;
     const character = characterById(settings.characterId);
+    this.whiteStyleRow.hidden = character.id !== 'dragon' || Boolean(settings.characterAsset)
+      || dragonOutfit(settings.dragonOutfitId).id !== 'white';
     if (this.character !== character) this.renderCharacter(character);
     for (const [id, button] of this.characterButtons) {
       const pressed = String(id === character.id && !settings.characterAsset);
@@ -391,6 +407,11 @@ export class CompanionConfigView {
     const settings = this.settings;
     const hairstyle = dragonHairstyle(settings.dragonHairstyleId);
     const outfit = dragonOutfit(settings.dragonOutfitId);
+    const whiteArtStyle = settings.characterAsset ? 'original' : whiteArtStyleFor(outfit.id, settings.whiteArtStyle);
+    if (this.whiteStyle.value !== whiteArtStyle) {
+      this.whiteStyle.value = whiteArtStyle;
+      syncSelects(this.whiteStyleRow);
+    }
     this.updateChoice('hair', hairstyle);
     this.updateChoice('clothes', outfit);
     const savedTone = dragonEyeTone(settings);
@@ -415,12 +436,13 @@ export class CompanionConfigView {
         picker.toggleAttribute('data-selected', tone !== null);
       }
     }
-    this.queuePreview({ image: hairstyle.image, hairstyle, outfit, tone });
+    this.queuePreview({ image: hairstyle.image, hairstyle, outfit, tone, whiteArtStyle });
   }
 
   // 同一帧多次调色时只排队最后一个立绘请求。
   queuePreview(preview) {
-    if (this.preview?.image === preview.image && this.preview.outfit === preview.outfit && this.preview.tone === preview.tone) return;
+    if (this.preview?.image === preview.image && this.preview.outfit === preview.outfit &&
+      this.preview.tone === preview.tone && this.preview.whiteArtStyle === preview.whiteArtStyle) return;
     this.preview = preview;
     cancelAnimationFrame(this.previewFrame);
     this.previewFrame = requestAnimationFrame(() => void this.updatePortrait(preview));
@@ -428,15 +450,16 @@ export class CompanionConfigView {
 
   // 切换角色或装备时只绘制最新的立绘请求，保留原画透明像素。
   async updatePortrait(preview) {
-    const { image, hairstyle, outfit, tone } = preview;
+    const { image, hairstyle, outfit, tone, whiteArtStyle } = preview;
     const asset = ASSET_ORIGIN + image;
     try {
       if (hairstyle) {
-        const portrait = await loadDragonPortrait(asset, outfit);
+        const portrait = await loadDragonPortrait(asset, outfit, whiteArtStyle);
         if (this.preview !== preview) return;
         paintDragonPortrait(this.portrait, portrait, tone);
         this.portrait.dataset.hairstyle = hairstyle.id;
         this.portrait.dataset.outfit = outfit.id;
+        this.portrait.dataset.whiteArtStyle = portrait.dataset.whiteArtStyle || 'original';
         this.portrait.dataset.tone = tone ?? 'original';
       } else {
         const portrait = new Image();
@@ -464,6 +487,7 @@ export class CompanionConfigView {
 
   // 保存时标记角色和部件选项暂不可用，保留亮度和键盘焦点。
   setOptionsDisabled(disabled) {
+    this.whiteStyle.disabled = disabled;
     for (const button of [...this.characterButtons.values(), ...this.options.querySelectorAll('button')]) {
       if (disabled) button.setAttribute('aria-disabled', 'true');
       else button.removeAttribute('aria-disabled');

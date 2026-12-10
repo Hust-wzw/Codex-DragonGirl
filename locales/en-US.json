@@ -1,6 +1,13 @@
 {
   "name": "English",
   "messages": {
+    "white-art.label": "White outfit art style",
+    "white-art.original": "Original",
+    "white-art.pencil": "Colored pencil",
+    "white-art.papercut": "Layered cardstock",
+    "white-art.wool": "Fluffy wool felt",
+    "white-art.knit": "Fine-knit appliqué",
+    "white-art.enamel": "Cloisonné enamel",
     "resets.both": "Both on one day",
     "resets.no-original-link": "No original post link",
     "resets.title": "Reset tracker",

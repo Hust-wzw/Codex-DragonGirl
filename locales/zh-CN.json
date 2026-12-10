@@ -1,6 +1,13 @@
 {
   "name": "简体中文",
   "messages": {
+    "white-art.label": "白衣画风",
+    "white-art.original": "原版",
+    "white-art.pencil": "粗彩铅",
+    "white-art.papercut": "硬卡纸",
+    "white-art.wool": "蓬松羊毛毡",
+    "white-art.knit": "细针织布贴",
+    "white-art.enamel": "掐丝珐琅",
     "resets.both": "同日两种",
     "resets.no-original-link": "暂无原帖链接",
     "resets.title": "重置检测",

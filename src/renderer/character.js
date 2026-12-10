@@ -17,6 +17,9 @@ import { isDragonFace } from '../shared/expression.js';
 import { DRAGON_PRAYER_EYES, dragonEyeTone, dragonHairstyle, dragonOutfit } from '../shared/dragon-gear.js';
 import { kannaOutfit } from '../shared/kanna-outfits.js';
 import { loadDragonPortrait, tintedDragonPortrait, tintDragonEyes } from './dragon-portrait.js';
+import { whiteArtStyleFor } from '../shared/white-art-style.js';
+import { whiteActionsForPlate } from './white-art.js';
+import { createPrayerBlink, whiteEyeResolution } from './white-blink.js';
 
 // 将短过渡计入原来的祈祷时长，中间停留在定稿姿势。
 const PRAYER_DURATION = 2400;
@@ -32,7 +35,8 @@ const prayerPortrait = document.getElementById('prayer-portrait');
 const prayerHalf = document.getElementById('prayer-half');
 const prayerHands = document.getElementById('prayer-hands');
 const dragonMotion = new DragonMotion(document.getElementById('dragon-motion'), paintCharacter);
-const dragonFaces = new DragonFaces(document.getElementById('dragon-expression'));
+const faceCanvas = document.getElementById('dragon-expression');
+let dragonFaces = new DragonFaces(faceCanvas);
 const eyes = new EyeTracker(character, paintBodyPose, { onFace: paintDragonFace });
 const spring = new PressSpring();
 const flip = new FlipMotion();
@@ -62,7 +66,10 @@ let prayerReady = false;
 let prayerEyes;
 let prayerRow;
 let dragonActionsReady;
+let activeDragonStyle = 'original';
+let originalActions;
 let prayerTone;
+let fittedPrayer;
 let prayerProgress = null;
 let prayerFrame = 0;
 let prayerTimer = 0;
@@ -160,20 +167,44 @@ function stopPrayer() {
   if (prayerProgress === null) return;
   clearPrayerTiming();
   prayerProgress = null;
+  fittedPrayer = undefined;
   prayerPortrait.hidden = true;
   prayerHalf.hidden = true;
   prayerHands.hidden = true;
   delete character.dataset.expression;
 }
 
-// 眼睛经过半闭帧，手部按同一姿势抬起和放下。
+// 材质白衣共用真实眼睑的连续轨迹；原生服装保留图集的姿势。
 function paintPrayer(progress) {
   prayerProgress = progress;
   const closed = progress >= 0.42;
   // 光随抬手出现，放手时一起淡出，合掌期间由样式驱动光束。
   character.style.setProperty('--prayer-energy-opacity', String(progress));
-  prayerHalf.toggleAttribute('hidden', progress < 0.12 || closed);
-  prayerPortrait.toggleAttribute('hidden', !closed);
+  if (portraitArtwork?.whiteBlink) {
+    const closure = Math.min(1, progress / .42);
+    const context = prayerPortrait.getContext('2d');
+    const scale = whiteEyeResolution(layout.rect.width, EYE_ARTWORK.width);
+    if (fittedPrayer?.image !== portraitArtwork || fittedPrayer.scale !== scale) {
+      fittedPrayer = { image: portraitArtwork, scale };
+      context.clearRect(0, 0, prayerPortrait.width, prayerPortrait.height);
+      prayerRow = undefined;
+    }
+    if (closure > 0 && closure !== fittedPrayer.fraction) {
+      if (closed) {
+        context.clearRect(0, 0, prayerPortrait.width, prayerPortrait.height);
+        context.drawImage(portraitArtwork.whiteBlink, 0, 0);
+      } else {
+        fittedPrayer.paint ??= createPrayerBlink(portraitArtwork, EYE_ARTWORK.eyes, scale);
+        fittedPrayer.paint(context, closure);
+      }
+    }
+    fittedPrayer.fraction = closure;
+    prayerHalf.hidden = true;
+    prayerPortrait.hidden = closure === 0;
+  } else {
+    prayerHalf.toggleAttribute('hidden', progress < 0.12 || closed);
+    prayerPortrait.toggleAttribute('hidden', !closed);
+  }
   const lift = Math.max(0, (progress - 0.12) / 0.88);
   prayerHands.style.setProperty('--prayer-hands-offset', `${19 * (1 - lift)}%`);
 }
@@ -292,16 +323,20 @@ function portraitRequest(model) {
   const outfit = isDragonAsset(model.asset) ? dragonOutfit(settings?.dragonOutfitId) : null;
   const kanna = model.asset === KANNA_ASSET ? kannaOutfit(settings?.kannaOutfitId) : null;
   const tone = outfit ? dragonEyeTone(settings) : null;
-  return { outfit, kanna, tone, key: `${model.asset}|${(outfit ?? kanna)?.id ?? ''}|${tone ?? ''}` };
+  const material = whiteArtStyleFor(outfit?.id, settings?.whiteArtStyle);
+  return { outfit, kanna, tone, material, key: `${model.asset}|${(outfit ?? kanna)?.id ?? ''}|${tone ?? ''}|${material}` };
 }
 
 // 龙娘沿用发型服饰合成，康娜穿不同衣服时继续使用原画取样眼脸。
-async function preparePortrait(asset, { outfit, kanna }) {
+async function preparePortrait(asset, { outfit, kanna, material }) {
   if (outfit) {
     // 首次选择龙娘时才解码专属动作，之后的发型与服饰组合复用同一份眼睑和手部素材。
-    dragonActionsReady ??= Promise.all([eyes.prepareSad(), preparePrayer()]);
-    const [image] = await Promise.all([loadDragonPortrait(asset, outfit), dragonActionsReady]);
-    return { raw: image };
+    dragonActionsReady ??= Promise.all([eyes.prepareSad(), preparePrayer()]).then(() => {
+      originalActions = { sad: eyes.sadOriginal, 'prayer-hands': prayerHands.firstElementChild,
+        'prayer-eyes': prayerEyes, ready: prayerReady, faces: dragonFaces };
+    });
+    const [raw] = await Promise.all([loadDragonPortrait(asset, outfit, material), dragonActionsReady]);
+    return { raw, actions: whiteActionsForPlate(raw) ?? originalActions };
   }
   const cachedRaw = kanna && paintedAsset === asset ? decodedPortrait : null;
   const raw = cachedRaw ?? new Image();
@@ -320,7 +355,7 @@ async function preparePortrait(asset, { outfit, kanna }) {
 }
 
 // 新衣的透明轮廓用于鼠标命中，视线与表情继续从对应角色的原画取样。
-function displayPortrait({ raw, dressed }, model, { key, outfit, kanna, tone }) {
+function displayPortrait({ raw, dressed, actions }, model, { key, outfit, kanna, tone }) {
   const { asset } = model;
   const outfitId = kanna ? (dressed ? kanna.id : 'original') : outfit?.id;
   const geometryChanged = !baseMask || raw !== decodedPortrait
@@ -331,6 +366,16 @@ function displayPortrait({ raw, dressed }, model, { key, outfit, kanna, tone }) 
   image.dataset.asset = asset;
   if (outfitId) image.dataset.outfit = outfitId;
   if (outfit) {
+    const material = raw.dataset.whiteArtStyle || 'original';
+    image.dataset.whiteArtStyle = material;
+    // Actions and the plate change in the same guarded commit, even if several assets decoded out of order.
+    if (material !== activeDragonStyle) selectDragonActions(actions, material);
+    else if (actions.sad !== eyes.sadOriginal) {
+      selectSadArtwork(actions.sad);
+      dragonFaces.atlas = actions.expressions;
+      dragonFaces.heartBase = undefined;
+      dragonFaces.heartTone = undefined;
+    }
     image.dataset.tone = tone ?? 'original';
     image.setAttribute('aria-hidden', 'true');
   } else {
@@ -342,13 +387,48 @@ function displayPortrait({ raw, dressed }, model, { key, outfit, kanna, tone }) 
   decodedPortrait = raw;
   portraitArtwork = image;
   paintedAsset = asset;
-  if (outfit && prayerReady) {
+  if (outfit && prayerReady && !image.whiteBlink) {
+    fittedPrayer = undefined;
     const style = dragonHairstyle(model.appearance?.settings?.dragonHairstyleId);
-    preparePrayerFrames(style.shortForelock ? 1 : 0, tone);
+    preparePrayerFrames(Number(Boolean(style.shortForelock)), tone);
   }
   paintedKey = key;
   if (geometryChanged) mask = baseMask = nextMask;
   if (prayerProgress !== null) paintPrayer(prayerProgress);
+}
+
+function selectSadArtwork(sad) {
+  eyes.sadOriginal = sad;
+  eyes.sadTone = undefined;
+  eyes.sadArtwork = undefined;
+}
+
+function selectDragonActions(assets, material) {
+  expressionRequest++;
+  stopPrayer();
+  eyes.reset();
+  dragonFaces.reset();
+  if (material === 'original') {
+    dragonFaces = originalActions.faces;
+  } else {
+    dragonFaces = new DragonFaces(faceCanvas);
+    dragonFaces.atlas = assets.expressions;
+    dragonFaces.omurice.sprite = assets.plate;
+    dragonFaces.omurice.bottle = assets.bottle;
+  }
+  selectSadArtwork(assets.sad);
+  prayerEyes = assets['prayer-eyes'];
+  const hands = assets['prayer-hands'];
+  hands.alt = '';
+  hands.draggable = false;
+  prayerHands.replaceChildren(hands);
+  prayerReady = assets === originalActions ? assets.ready : true;
+  for (const canvas of [prayerPortrait, prayerHalf]) {
+    canvas.width = EYE_ARTWORK.width;
+    canvas.height = EYE_ARTWORK.height;
+  }
+  prayerRow = prayerTone = undefined;
+  activeDragonStyle = material;
 }
 
 // 仅复制两只眼睛附近的不透明像素，让当前刘海、帽饰、领口自然露出。
