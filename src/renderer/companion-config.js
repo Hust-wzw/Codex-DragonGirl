@@ -363,8 +363,8 @@ export class CompanionConfigView {
   update(settings) {
     this.settings = settings;
     const character = characterById(settings.characterId);
-    this.whiteStyleRow.hidden = character.id !== 'dragon' || Boolean(settings.characterAsset)
-      || dragonOutfit(settings.dragonOutfitId).id !== 'white';
+    this.whiteStyleRow.toggleAttribute('hidden', character.id !== 'dragon' || Boolean(settings.characterAsset)
+      || dragonOutfit(settings.dragonOutfitId).id !== 'white');
     if (this.character !== character) this.renderCharacter(character);
     for (const [id, button] of this.characterButtons) {
       const pressed = String(id === character.id && !settings.characterAsset);
