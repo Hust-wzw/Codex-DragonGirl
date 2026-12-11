@@ -207,6 +207,8 @@
     "ui.natural-blinking": "Natural blinking",
     "ui.built-in-companions-gently-blink-from-time": "Built-in companions gently blink from time to time.",
     "ui.animated-expressions": "Animated expressions",
+    "ui.idle-action-cycle": "Cycle idle actions",
+    "ui.idle-action-cycle-help": "While idle in her white outfit, DragonGirl plays the next action after every three natural blinks. She cycles through Cry, Pray, Heart eyes, Stunned, Dizzy, and Omurice. Clicking her interrupts the current idle action.",
     "ui.show-a-happy-expression-on-click-or": "Show a happy expression on click or task completion, and a sad expression on task failure.",
     "ui.startup-mode": "Startup mode",
     "ui.follow-codex-to-show-dragongirl-when-it": "Follow Codex to show DragonGirl when it starts and hide her after it fully quits. Automatic startup keeps the manager closed.",

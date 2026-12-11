@@ -1,5 +1,6 @@
-import { SAD_CHARACTER_ASSET, SAD_EYES, sadEyeWeight, sadTear } from '../shared/sad.js';
+import { SAD_CHARACTER_ASSET, SAD_EYES, SAD_TEAR_X, sadEyeWeight, sadTear } from '../shared/sad.js';
 import { EYE_ARTWORK } from '../shared/gaze.js';
+import { WhiteSadPose, whiteTearX } from './white-sad.js';
 
 let artworkPromise;
 
@@ -19,16 +20,20 @@ export function loadSadArtwork() {
 // 伤心与开心共用原来的眼区画布、视线和眨眼变换，不在嘴部增加任何图层。
 export class SadEyes {
   // 缓存确认过的眼神纹理及羽化、泪池权重，后续帧只处理两块小眼区。
-  constructor(eye, width, height, index, image) {
+  constructor(eye, width, height, index, image, portrait) {
     Object.assign(this, { eye, width, height, index });
     this.canvas = document.createElement('canvas');
     this.canvas.width = width;
     this.canvas.height = height;
     this.context = this.canvas.getContext('2d', { willReadFrequently: true });
     this.context.imageSmoothingQuality = 'high';
+    this.texture = this.context.createImageData(width, height);
+    if (portrait?.whiteBlinkClean && portrait.whiteBlinkShape) {
+      this.whitePose = new WhiteSadPose(this.context, portrait, eye, index);
+      return;
+    }
     this.context.drawImage(image, eye.x, eye.y, eye.width, eye.height, 0, 0, width, height);
     this.source = this.context.getImageData(0, 0, width, height).data;
-    this.texture = this.context.createImageData(width, height);
     this.pixels = [];
     const profile = SAD_EYES[index];
     for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
@@ -64,8 +69,9 @@ export class SadEyes {
   // 小泪珠在眼角生成后缓慢下落，绘制范围固定，不会进入嘴部或角色外侧。
   paintTear(elapsed, amount) {
     if (this.index !== 1) return;
-    const { x, y, radius, alpha } = sadTear(elapsed, amount);
+    const { x: nativeX, y, radius, alpha } = sadTear(elapsed, amount);
     if (alpha <= 0) return;
+    const x = nativeX + (this.whitePose ? whiteTearX(this.eye) - SAD_TEAR_X : 0);
     const context = this.context;
     context.save();
     context.globalAlpha = alpha;
@@ -90,9 +96,8 @@ export class SadEyes {
   }
 
   // 原图与含泪眼神平滑衔接，波纹仅移动下眼睑纹理，输出仍交给统一视线和眨眼变换。
-  illuminate(original, amount, elapsed) {
-    const { context, width, height, eye, source, texture } = this;
-    texture.data.set(original);
+  blendArtwork(original, amount, elapsed) {
+    const { width, height, eye, source, texture } = this;
     const phase = elapsed / 1000 * 3.5 + (this.index === 1 ? 0.45 : 0);
     for (const pixel of this.pixels) {
       const sx = Math.max(0, Math.min(width - 2, pixel.x + pixel.wet * Math.cos(phase) * 1.3 * width / eye.width));
@@ -106,12 +111,20 @@ export class SadEyes {
         texture.data[pixel.offset + channel] = original[pixel.offset + channel] * (1 - mix) + sampled * mix;
       }
     }
+  }
+
+  illuminate(original, amount, elapsed) {
+    const { context, width, height, eye, texture } = this;
+    texture.data.set(original);
+    if (this.whitePose) this.whitePose.deform(original, texture.data, amount);
+    else this.blendArtwork(original, amount, elapsed);
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.putImageData(texture, 0, 0);
     context.save();
     context.scale(width / eye.width, height / eye.height);
     context.translate(-eye.x, -eye.y);
-    this.paintShine(elapsed, amount);
+    if (this.whitePose) this.whitePose.paintWater(context, amount, elapsed);
+    else this.paintShine(elapsed, amount);
     this.paintTear(elapsed, amount);
     context.restore();
     return context.getImageData(0, 0, width, height).data;

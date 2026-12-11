@@ -39,6 +39,7 @@ export class EyeTracker {
     this.supportsExpressions = options.expressions !== false;
     this.onFace = options.onFace;
     this.onBlink = options.onBlink;
+    this.onNaturalBlinkEnd = options.onNaturalBlinkEnd;
     // 独立眼皮的角色把表情画在上层，眼区画布只随瞳孔朝向变化。
     this.gazeOnly = Boolean(this.onBlink && !this.supportsExpressions);
     this.supportsBodyFollow = options.bodyFollow !== false;
@@ -202,7 +203,7 @@ export class EyeTracker {
     canvas.hidden = true;
     this.character.append(canvas);
     const sparkles = this.supportsExpressions ? new EyeSparkles(eye, canvas.width, canvas.height, index) : null;
-    const sad = this.sadArtwork ? new SadEyes(eye, canvas.width, canvas.height, index, this.sadArtwork) : null;
+    const sad = this.sadArtwork ? new SadEyes(eye, canvas.width, canvas.height, index, this.sadArtwork, image) : null;
     return { canvas, context, source, output, pixels, columns, eye, index, sparkles, sad, foreground, gazeWeights, fittedBlink,
       width: canvas.width, height: canvas.height, scaleX, scaleY };
   }
@@ -437,11 +438,13 @@ export class EyeTracker {
     // 保留交接前的身体跟随量，闲置后从这里继续收敛到光标目标。
     const held = this.expressionPreview || time < this.previewRestUntil;
     if (!held) this.body = stepGaze(this.body, this.bodyEnabled ? this.target : { x: 0, y: 0 }, seconds, 0.18);
+    let completedIdleBlink = false;
     if (this.blinkStarted !== null) {
       const elapsed = time - this.blinkStarted;
       this.blink = blinkAmount(elapsed);
       if (elapsed >= BLINK_DURATION) {
         this.blinkStarted = null;
+        completedIdleBlink = this.expressionStarted === null;
         this.scheduleBlink();
       }
     }
@@ -459,6 +462,8 @@ export class EyeTracker {
     }
     this.frame = !held && this.current.settled && this.body.settled && this.blinkStarted === null && this.expressionStarted === null
       ? 0 : requestAnimationFrame((next) => this.animate(next));
+    // 新动作可能重置眼睛或启动自己的动画帧，等本帧画完再通知。
+    if (completedIdleBlink) this.onNaturalBlinkEnd?.();
   }
 
   // 开关即时生效，清除待执行的帧和上次姿态，重新启用时从原画平滑转向鼠标。

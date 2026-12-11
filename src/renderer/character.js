@@ -4,6 +4,7 @@ import { SoundEngine } from './audio.js';
 import { PressSpring } from '../shared/spring.js';
 import { imagePoint, opaqueAt } from '../shared/hit-test.js';
 import { EyeTracker } from './eyes.js';
+import { IdleActionCycle } from './idle-action-cycle.js';
 import { DragonMotion } from './dragon-motion.js';
 import { DragonFaces } from './dragon-expressions.js';
 import { FlipMotion } from '../shared/facing.js';
@@ -37,7 +38,8 @@ const prayerHands = document.getElementById('prayer-hands');
 const dragonMotion = new DragonMotion(document.getElementById('dragon-motion'), paintCharacter);
 const faceCanvas = document.getElementById('dragon-expression');
 let dragonFaces = new DragonFaces(faceCanvas);
-const eyes = new EyeTracker(character, paintBodyPose, { onFace: paintDragonFace });
+const eyes = new EyeTracker(character, paintBodyPose, { onFace: paintDragonFace, onNaturalBlinkEnd: onIdleBlink });
+const idleCycle = new IdleActionCycle();
 const spring = new PressSpring();
 const flip = new FlipMotion();
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -47,6 +49,8 @@ let layout;
 let assetLoading;
 // 用序号识别仍在解码的预览，后续表情或手势可以作废它。
 let expressionRequest = 0;
+let preparingFace = null;
+let idleAction = null;
 let decodedPortrait;
 let portraitArtwork;
 let paintedAsset;
@@ -474,6 +478,13 @@ function applyLayout(model) {
   if (model.asset !== layout?.asset || model.visible === false || document.hidden || model.praying
     || model.appearance?.settings?.expressionsEnabled === false) expressionRequest += 1;
   layout = model;
+  const request = portraitRequest(model);
+  if (!idleCycleEnabled() || paintedKey !== request.key) {
+    // 祈祷式编程可直接接过待机合掌，避免先放手再抬手。
+    if (model.praying && idleAction === 'prayer' && paintedKey === request.key) idleAction = null;
+    interruptIdleAction();
+    if (model.appearance?.settings?.idleActionCycle !== true || request.outfit?.id !== 'white') idleCycle.restart();
+  }
   // 应用设置控制光束开关，系统减少动态效果由 CSS 媒体查询即时响应。
   character.toggleAttribute('data-prayer-flow', canAnimatePrayer());
   // 正在预览时开启祷文会延长停留，打完则从当前动作进度放下双手。
@@ -484,7 +495,6 @@ function applyLayout(model) {
   stage.dataset.status = model.appearance?.status || 'idle';
   const definition = characterByAsset(model.asset);
   stage.setAttribute('aria-label', t('character.drag-to-move-click-to-talk-or', { 0: definition?.name || t('character.desktop-companion-2') }));
-  const request = portraitRequest(model);
   if (paintedKey === request.key) assetLoading = null;
   else if (assetLoading?.key !== request.key) void loadPortrait(model, request);
   paintPose(pose);
@@ -569,6 +579,7 @@ function beginPointer(event) {
   event.preventDefault();
   expressionRequest += 1;
   activePointer = event.pointerId;
+  interruptIdleAction();
   menuPress = isCharacterMenuPoint(layout.asset,
     imagePoint({ x: event.clientX, y: event.clientY }, layout.rect, renderedPose))
     ? screenPoint(event) : null;
@@ -619,8 +630,42 @@ function canPreviewDragonFace() {
     && layout.appearance?.settings?.expressionsEnabled !== false;
 }
 
+function idleCycleEnabled() {
+  const settings = layout?.appearance?.settings;
+  return canPreviewDragonFace() && settings?.idleActionCycle === true
+    && settings.motion !== false && settings.blinkEnabled !== false && !reducedMotion.matches
+    && stage.dataset.gesture !== 'dragging' && portraitArtwork?.dataset.outfit === 'white'
+    && dragonOutfit(settings.dragonOutfitId).id === 'white';
+}
+
+function interruptIdleAction() {
+  idleCycle.resetInterval();
+  if (!idleAction) return;
+  const action = idleAction;
+  idleAction = null;
+  expressionRequest += 1;
+  if (action === 'prayer') stopPrayer();
+  else if (eyes.expressionName === action) {
+    eyes.cancelExpression();
+    eyes.paint();
+    eyes.paintBody();
+  }
+}
+
+function onIdleBlink() {
+  if (!idleCycleEnabled() || assetLoading || preparingFace !== null || prayerProgress !== null
+    || eyes.expressionStarted !== null || dragonMotion.pokeStarted !== null) {
+    idleCycle.resetInterval();
+    return;
+  }
+  // 上个动作结束、恢复自然眨眼后，才开始为下一个动作计数。
+  idleAction = idleCycle.afterBlink();
+  if (idleAction) void showExpression({ name: idleAction, source: 'idle' }, true);
+}
+
 // 短表情可互相接替；读祷文时保留合掌，后台任务不能打断。
-async function showExpression(message) {
+async function showExpression(message, fromIdleCycle = false) {
+  if (!fromIdleCycle) interruptIdleAction();
   const request = ++expressionRequest;
   if (layout.praying) return;
   const name = typeof message === 'string' ? message : message?.name;
@@ -635,8 +680,14 @@ async function showExpression(message) {
   }
   if (isDragonFace(name)) {
     if (!canPreviewDragonFace()) return;
-    if (!dragonFaces.canPlay(name) && (!(await dragonFaces.prepare(name))
-      || request !== expressionRequest || !canPreviewDragonFace())) return;
+    if (!dragonFaces.canPlay(name)) {
+      preparingFace = request;
+      try {
+        if (!(await dragonFaces.prepare(name)) || request !== expressionRequest || !canPreviewDragonFace()) return;
+      } finally {
+        if (preparingFace === request) preparingFace = null;
+      }
+    }
   } else if (name !== 'happy' && name !== 'sad' && name !== 'hair') return;
   stopPrayer();
   configureEyes();
@@ -678,6 +729,7 @@ async function start() {
   bridge.onCursor(routeCursor);
   // 主进程确认是轻戳后才让耳尖和发梢回弹，拖拽不会误触。
   bridge.onPoke(() => {
+    interruptIdleAction();
     configureDragonMotion();
     dragonMotion.poke();
   });
@@ -686,6 +738,7 @@ async function start() {
   });
   bridge.onDragging((dragging) => {
     if (dragging) {
+      interruptIdleAction();
       sound.cancelInteraction();
       stage.dataset.gesture = 'dragging';
       spring.release();
@@ -705,13 +758,18 @@ async function start() {
   stage.addEventListener('contextmenu', (event) => {
     event.preventDefault();
     // 右键菜单使用本次事件的屏幕坐标，不依赖透明窗口缓存的旧鼠标位置。
-    if (isCharacterHit({ x: event.clientX, y: event.clientY })) bridge.menu(screenPoint(event));
+    if (isCharacterHit({ x: event.clientX, y: event.clientY })) {
+      interruptIdleAction();
+      configureEyes();
+      bridge.menu(screenPoint(event));
+    }
   });
   window.addEventListener('blur', () => finishPointer(null, true));
   // 系统减少动态效果或窗口隐藏时同步结束翻转，重新显示不从一半继续播放。
   reducedMotion.addEventListener('change', () => applyLayout(layout));
   document.addEventListener('visibilitychange', () => applyLayout(layout));
   window.addEventListener('pagehide', () => {
+    interruptIdleAction();
     expressionRequest += 1;
     cancelAnimationFrame(animation);
     animation = 0;

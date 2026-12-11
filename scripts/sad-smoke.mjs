@@ -95,7 +95,10 @@ async function metrics(captureTearBaseline = false) {
       if (Math.max(...[0, 1, 2].map((channel) => Math.abs(painted[offset + channel] - original[offset + channel]))) > 24) mouthChanged += 1;
       if (painted[offset] < 130 && painted[offset + 1] < 110 && painted[offset + 2] < 180) mouthDark += 1;
     }
-    for (let y = 417; y < 451; y += 1) for (let x = 443; x < 459; x += 1) {
+    // 白衣的泪珠沿下眼睑落到脸颊，其他服装仍沿旧路径；保留下落重心检验。
+    const iris = artwork.eyes[1].iris;
+    const track = image.whiteBlinkShape ? Math.round((iris.cx + .6 * iris.rx) / 2) : 451;
+    for (let y = 417; y < 451; y += 1) for (let x = track - 8; x < track + 8; x += 1) {
       const offset = (y * 665 + x) * 4;
       const light = painted[offset + 2] - tearBaseline[offset + 2] + (tearBaseline[offset] - painted[offset]) * 0.3;
       if (light > 8) { mass += light; tearY += light * y * 2; }

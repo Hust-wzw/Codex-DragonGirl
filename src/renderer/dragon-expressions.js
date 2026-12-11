@@ -3,6 +3,7 @@ import { OMURICE_BOTTLE_EXIT } from '../shared/expression.js';
 import { parseDragonEyeColor } from '../shared/dragon-gear.js';
 import { DragonOmurice } from './dragon-omurice.js';
 import { tintedDragonPortrait } from './dragon-portrait.js';
+import { WhiteExpressionEyes } from './white-expression-eyes.js';
 
 const ASSET = new URL('../../assets/characters/codex-dragon-girl-expressions.png', import.meta.url).href;
 const [LEFT_EYE, RIGHT_EYE] = EYE_ARTWORK.eyes;
@@ -141,7 +142,12 @@ export class DragonFaces {
     const eyeCanvas = this.eyeCanvas ??= new OffscreenCanvas(composite.width, composite.height);
     const eyeContext = this.eyeContext ??= eyeCanvas.getContext('2d');
     eyeContext.clearRect(x, y, faceWidth, faceHeight);
-    if (name === 'omurice') this.paintOmuriceEyes(amount);
+    if (image.whiteBlinkClean && image.whiteBlinkShape) {
+      if (this.whiteEyes?.art !== image) this.whiteEyes = new WhiteExpressionEyes(image);
+      if (name === 'heart') blush(eyeContext, amount * (.91 + Math.sin(time / 580) * .09), true);
+      this.whiteEyes.draw(eyeContext, name, amount, time, rect.width);
+      if (name === 'omurice') blush(eyeContext, amount);
+    } else if (name === 'omurice') this.paintOmuriceEyes(amount);
     else {
       // 只用有效的自选瞳色调色，默认紫瞳的显示标记保留贴图原色。
       this.paintEyeBase(ATLAS_ROWS[name], amount, parseDragonEyeColor(image.dataset?.tone));

@@ -207,6 +207,8 @@
     "ui.natural-blinking": "自然眨眼",
     "ui.built-in-companions-gently-blink-from-time": "內建角色不定時輕眨雙眼，快速閉合後自然睜開。",
     "ui.animated-expressions": "動態表情",
+    "ui.idle-action-cycle": "待機動作循環",
+    "ui.idle-action-cycle-help": "白衣龍娘待機時，每自然眨眼三次就播放下一個動作，依次為哭泣、祈禱、愛心、呆住、暈暈和蛋包飯。點擊角色會立即中斷當前動作。",
     "ui.show-a-happy-expression-on-click-or": "輕點角色或主任務完成時顯示開心表情，主任務失敗時顯示失敗表情。",
     "ui.startup-mode": "啟動方式",
     "ui.follow-codex-to-show-dragongirl-when-it": "隨 Codex 啟動時自動出現，完全退出 Codex 後收起；自動啟動不彈管理視窗。",

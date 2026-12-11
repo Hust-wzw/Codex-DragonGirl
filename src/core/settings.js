@@ -62,6 +62,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   eyeTracking: true,
   blinkEnabled: true,
   expressionsEnabled: true,
+  idleActionCycle: false,
   characterAsset: '',
   characterId: 'dragon',
   kannaOutfitId: kannaOutfit().id,
@@ -110,6 +111,7 @@ export function normalizeSettings(value = {}, { nativeDesktop = true, startupSup
     'eyeTracking',
     'blinkEnabled',
     'expressionsEnabled',
+    'idleActionCycle',
     'launchAtLogin',
   ])
     if (typeof v[key] === 'boolean') d[key] = v[key];

@@ -27,6 +27,10 @@ DragonGirl is a desktop companion and a **dashboard for Codex quotas and local u
 
   ![DragonGirl with loose hair in all six white outfit art styles](assets/readme/white-outfit-art-styles.webp)
 
+- **White outfit idle actions.** In System Settings → Appearance, turn on **Cycle idle actions** to play an action after every three natural blinks. The cycle runs through crying, praying, heart eyes, stunned eyes, spiral eyes, and omurice, then repeats. Tap DragonGirl at any point for her usual ear movement, eye glow, and bounce. The cycle is off by default, works with all six white outfit hairstyles and art styles, and pauses while hidden or dragged. It respects the motion, blinking, expressions, and system reduced-motion settings.
+
+  [Compare the six expressions before and after the change](assets/readme/white-action-eyes-comparison.webp). The columns show the same animation time, first during the transition and then during the hold.
+
 - **Maro.** Maro blinks, follows the pointer, smiles with closed eyes on clicks and task completion, and wears a bandage on task failure. Her five-second hair-brushing animation uses 30 transparent frames at 1254 × 1254. Preview it from **Actions → Brush hair**. The original outfit, caramel cardigan, and red bean bun hoodie follow every expression and animation.
 - **Kokkoro.** Her transparent portrait sways gently and leans after her gaze follows the pointer. She smiles and nods when the main task finishes and opens her eyes wide if it fails. Both expressions are available in the **Actions** menu.
 - **Kanna.** Her tilted portrait follows the pointer with her eyes and body. Her blue eyes brighten on a tap or main-task completion, and tears appear when it fails. Companion Setup shows her horns, eyes, and hair beads. She has her original outfit, school uniform, sports uniform, and festival hydrangea yukata. All outfits share the original linework and expressions.

@@ -47,7 +47,7 @@ export async function loadWhiteEyeShape(style, hair) {
   return eyes;
 }
 
-export function prepareWhiteBlink(image, eye, context, open) {
+export function prepareWhiteBlink(image, eye, context, open, prayer = false) {
   const { width, height } = context.canvas;
   function readLayer(layer) {
     context.clearRect(0, 0, width, height);
@@ -57,7 +57,7 @@ export function prepareWhiteBlink(image, eye, context, open) {
   const closed = readLayer(image.whiteBlink);
   const cleanPatch = readLayer(image.whiteBlinkClean);
   const morph = createWhiteBlink(open, closed, width, height, eye,
-    { shape: image.whiteBlinkShape[eye.fixedFaceEdge ? 0 : 1], cleanPatch });
+    { shape: image.whiteBlinkShape[eye.fixedFaceEdge ? 0 : 1], cleanPatch, prayer });
   return { morph, frame: context.createImageData(width, height), gaze: open.slice() };
 }
 
@@ -70,12 +70,12 @@ export function createPrayerBlink(image, eyes, scale) {
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(image, eye.x, eye.y, eye.width, eye.height, 0, 0, canvas.width, canvas.height);
     const open = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-    const { morph, frame } = prepareWhiteBlink(image, eye, ctx, open);
-    return { eye, ctx, morph, frame, open };
+    const { morph, frame } = prepareWhiteBlink(image, eye, ctx, open, true);
+    return { eye, ctx, morph, frame };
   });
   return function paint(context, fraction) {
-    for (const { eye, ctx, morph, frame, open } of patches) {
-      morph.paint(frame.data, fraction, open, true);
+    for (const { eye, ctx, morph, frame } of patches) {
+      morph.paint(frame.data, fraction);
       ctx.putImageData(frame, 0, 0);
       context.clearRect(eye.x, eye.y, eye.width, eye.height);
       context.drawImage(ctx.canvas, eye.x, eye.y, eye.width, eye.height);
@@ -83,7 +83,7 @@ export function createPrayerBlink(image, eyes, scale) {
   };
 }
 
-export function createWhiteBlink(open, patch, width, height, eye, {style, hair, shape, cleanPatch}) {
+export function createWhiteBlink(open, patch, width, height, eye, {style, hair, shape, cleanPatch, prayer = false}) {
   // Artwork baking for the original knit/enamel packs also uses this morph.
   shape ??= WHITE_EYE_SHAPES[style][hair === 'straight-bangs' ? 'bangs' : 'loose'][eye.fixedFaceEdge ? 0 : 1];
   const opened = contour(shape.open, eye, width, height);
@@ -105,6 +105,7 @@ export function createWhiteBlink(open, patch, width, height, eye, {style, hair, 
     closed[i + 3] = mix(open[i + 3], 255, a);
   }
   const edge = Math.max(.85, sy * 2.2), collar = Math.max(1.75, sy * 7);
+  if (prayer) return createPrayerMorph({ open, closed, clean, patch, width, height, opened, shut, first, last, edge });
   return {
     paint(output, t, gaze = open, preserveOutside = false, dx = 0, dy = 0, eyeTexture = open) {
       if (!preserveOutside) output.set(gaze);
@@ -148,6 +149,68 @@ export function createWhiteBlink(open, patch, width, height, eye, {style, hair, 
             output[i + c] = mix(mix(gaze[i + c], painted, fromOpen), closed[i + c], intoClosed);
           }
           output[i + 3] = mix(gaze[i + 3], closed[i + 3], t);
+        }
+      }
+    },
+  };
+}
+
+// 祈祷的慢闭眼保留虹膜的纹理坐标。移动的是睫毛和虹膜下缘，
+// 遮挡区域露出当前发型的脸部底图，避免将浅色皮肤边带着一起移动。
+function createPrayerMorph({ open, closed, clean, patch, width, height, opened, shut, first, last, edge }) {
+  function inkLayer(art) {
+    const ink = new Uint8ClampedArray(art.length);
+    for (let i = 0; i < art.length; i += 4) {
+      const light = (art[i] + 2 * art[i + 1] + art[i + 2]) / 4;
+      const background = (clean[i] + 2 * clean[i + 1] + clean[i + 2]) / 4;
+      const alpha = clamp(Math.max((195 - light) / 38, (background - light - 5) / 42), 0, 1);
+      for (let c = 0; c < 3; c++) ink[i + c] = art[i + c] * alpha;
+      ink[i + 3] = alpha * 255;
+    }
+    return ink;
+  }
+  const openInk = inkLayer(open), closedInk = inkLayer(closed);
+  const o0 = opened[0][0], o1 = opened.at(-1)[0];
+  const c0 = shut[0][0], c1 = shut.at(-1)[0];
+  const smooth = n => { const s = clamp(n, 0, 1); return s * s * (3 - 2 * s); };
+  return {
+    paint(output, fraction) {
+      const t = clamp(fraction, 0, 1);
+      const x0 = mix(o0, c0, t), x1 = mix(o1, c1, t);
+      const enter = smooth(t / .10), finish = smooth((t - .90) / .10);
+      const irisVisibility = 1 - smooth((t - .70) / .22);
+      for (let x = 0; x < width; x++) {
+        if (first[x] > last[x]) continue;
+        const u = clamp((x - x0) / (x1 - x0), 0, 1);
+        const ox = mix(o0, o1, u), cx = mix(c0, c1, u);
+        const [, ot, ob] = at(opened, ox), [, ct, cb] = at(shut, cx);
+        const [, , originalLid, originalBottom] = at(opened, x);
+        const top = mix(ot, ct, t), lid = mix(ob, cb, t);
+        const bottom = mix(originalBottom, cb, t);
+        for (let y = first[x]; y <= last[x]; y++) {
+          const i = 4 * (y * width + x);
+          if (!patch[i + 3]) continue;
+          // The outer lash tails have no iris below them, even while the
+          // moving lid is passing through the corresponding source column.
+          const iris = originalBottom - originalLid < edge ? 0 : irisVisibility *
+            cover(x, y, o0, o1, Math.max(lid, originalLid), Math.min(bottom, originalBottom), edge);
+          const lash = cover(x, y, x0, x1, top, lid, edge);
+          const v = clamp((y - top) / Math.max(.01, lid - top), 0, 1);
+          const oy = mix(ot, ob, v), cy = mix(ct, cb, v);
+          const lashAlpha = lash ? mix(pixel(openInk, ox, oy, width, height, 3),
+            pixel(closedInk, cx, cy, width, height, 3), t) / 255 : 0;
+          const rim = iris * smooth(1 - (bottom - y) / (edge * 3.4));
+          for (let c = 0; c < 3; c++) {
+            let color = mix(clean[i + c], open[i + c], iris);
+            if (rim) color = mix(color, pixel(open, x, y + originalBottom - bottom, width, height, c), rim);
+            if (lash > 0) {
+              const startInk = pixel(openInk, ox, oy, width, height, c);
+              const endInk = pixel(closedInk, cx, cy, width, height, c);
+              color = color * (1 - lash * lashAlpha) + lash * mix(startInk, endInk, t);
+            }
+            output[i + c] = mix(mix(open[i + c], color, enter), closed[i + c], finish);
+          }
+          output[i + 3] = mix(open[i + 3], closed[i + 3], t);
         }
       }
     },
