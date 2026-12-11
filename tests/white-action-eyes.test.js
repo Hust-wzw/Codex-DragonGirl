@@ -39,6 +39,20 @@ test('祈祷半闭时保留仍然可见的虹膜纹理，完全闭合与睁开�
   assert.deepEqual(frame, open);
 });
 
+test('祈祷闭眼时，刘海投影造成的单列凸起不会跟着睫毛移动', () => {
+  const columns = Array.from({ length: 31 }, (_, i) => [5 + i, i === 15 ? 8 : 14, 19, 52]);
+  const shaded = open.slice();
+  for (let y = 8; y < 14; y++) shaded.set(lash, 4 * (y * width + 20));
+  const morph = createWhiteBlink(shaded, closed, width, height, eye, {
+    shape: { open: columns, closed: shape.closed }, cleanPatch: clean, prayer: true,
+  });
+  const frame = shaded.slice();
+  for (const fraction of [.25, .5, .75]) {
+    morph.paint(frame, fraction);
+    for (let y = 14; y < 37; y++) assert.deepEqual(pixelAt(frame, 20, y), pixelAt(frame, 19, y));
+  }
+});
+
 test('含泪时每列只保留一条睫毛，眼外、透明度和睫毛两端保持原样', () => {
   const pose = new WhiteSadPose({ canvas: { width, height } }, { whiteBlinkShape: [shape] }, eye, 0);
   for (const amount of [.35, .7, 1]) {

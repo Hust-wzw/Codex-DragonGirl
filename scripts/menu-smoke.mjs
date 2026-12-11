@@ -362,10 +362,18 @@ try {
       else await verifyDragonEyeRender(name);
     }
     if (name === 'prayer') {
-      // 等合掌到位，验收原画、原版眼睑和手部覆盖。
+      // 白衣合成整张立绘，其余服装只叠加眼睑。两种模式都只显示一层脸。
       await page.locator('#prayer-portrait').waitFor({ state: 'visible' });
       assert.equal(await page.locator('#prayer-hands').isVisible(), true);
-      assert.equal(await page.locator('#portrait').evaluate((image) => getComputedStyle(image).opacity), '1');
+      const prayer = await page.locator('#prayer-portrait').evaluate((canvas) => {
+        const base = document.getElementById('portrait');
+        const alpha = canvas.getContext('2d').getImageData(canvas.width * .5, canvas.height * .7, 1, 1).data[3];
+        return { fitted: !!base.whiteBlink, opacity: getComputedStyle(base).opacity, alpha,
+          width: canvas.width, displayWidth: Math.round(canvas.clientWidth * devicePixelRatio) };
+      });
+      assert.equal(prayer.opacity, prayer.fitted ? '0' : '1');
+      assert.ok(prayer.fitted ? prayer.alpha >= 250 : prayer.alpha === 0, '合掌画布没有正确覆盖脸颊');
+      if (prayer.fitted) assert.ok(Math.abs(prayer.width - prayer.displayWidth) <= 1, '合掌画布与显示分辨率不符');
       assert.equal(await page.locator('.eye-layer:not([hidden])').count(), 0, '祈祷期间仍在绘制眼区');
       await fs.mkdir(path.join(root, '.artifacts'), { recursive: true });
       await page.screenshot({ path: path.join(root, '.artifacts/prayer-menu.png'), omitBackground: true });

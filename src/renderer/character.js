@@ -21,7 +21,7 @@ import { kannaOutfit } from '../shared/kanna-outfits.js';
 import { loadDragonPortrait, tintedDragonPortrait, tintDragonEyes } from './dragon-portrait.js';
 import { whiteArtStyleFor } from '../shared/white-art-style.js';
 import { whiteActionsForPlate } from './white-art.js';
-import { createPrayerBlink, whiteEyeResolution } from './white-blink.js';
+import { createPrayerPortrait } from './white-blink.js';
 
 // 将短过渡计入原来的祈祷时长，中间停留在定稿姿势。
 const PRAYER_DURATION = 2400;
@@ -181,7 +181,7 @@ function stopPrayer() {
   delete character.dataset.expression;
 }
 
-// 材质白衣共用真实眼睑的连续轨迹；原生服装保留图集的姿势。
+// 白衣先合成眼睑与立绘，再按屏幕实际像素缩小。合掌停留时只更新手部与光效。
 function paintPrayer(progress) {
   prayerProgress = progress;
   const closed = progress >= 0.42;
@@ -189,23 +189,19 @@ function paintPrayer(progress) {
   character.style.setProperty('--prayer-energy-opacity', String(progress));
   if (portraitArtwork?.whiteBlink) {
     const closure = Math.min(1, progress / .42);
-    const context = prayerPortrait.getContext('2d');
-    const scale = whiteEyeResolution(layout.rect.width, EYE_ARTWORK.width);
-    if (fittedPrayer?.image !== portraitArtwork || fittedPrayer.scale !== scale) {
-      fittedPrayer = { image: portraitArtwork, scale };
-      context.clearRect(0, 0, prayerPortrait.width, prayerPortrait.height);
-      prayerRow = undefined;
-    }
-    if (closure > 0 && closure !== fittedPrayer.fraction) {
-      if (closed) {
-        context.clearRect(0, 0, prayerPortrait.width, prayerPortrait.height);
-        context.drawImage(portraitArtwork.whiteBlink, 0, 0);
-      } else {
-        fittedPrayer.paint ??= createPrayerBlink(portraitArtwork, EYE_ARTWORK.eyes, scale);
-        fittedPrayer.paint(context, closure);
+    const width = Math.max(1, Math.round(layout.rect.width * window.devicePixelRatio));
+    const height = Math.max(1, Math.round(layout.rect.height * window.devicePixelRatio));
+    if (closure > 0) {
+      if (fittedPrayer?.image !== portraitArtwork || prayerPortrait.width !== width || prayerPortrait.height !== height) {
+        prayerPortrait.width = width;
+        prayerPortrait.height = height;
+        prayerPortrait.dataset.composite = '';
+        fittedPrayer = { image: portraitArtwork, paint: createPrayerPortrait(portraitArtwork, prayerPortrait, EYE_ARTWORK.eyes) };
+        prayerRow = undefined;
       }
+      if (closure !== fittedPrayer.fraction) fittedPrayer.paint(closure);
+      fittedPrayer.fraction = closure;
     }
-    fittedPrayer.fraction = closure;
     prayerHalf.hidden = true;
     prayerPortrait.hidden = closure === 0;
   } else {
@@ -449,6 +445,12 @@ function paintPrayerEyes(canvas, column, row, tone) {
 
 // 换前发时同时换两帧，只调瞳色时重画仍露出虹膜的半闭帧。
 function preparePrayerFrames(row, tone) {
+  if (prayerPortrait.hasAttribute('data-composite')) {
+    delete prayerPortrait.dataset.composite;
+    prayerPortrait.width = EYE_ARTWORK.width;
+    prayerPortrait.height = EYE_ARTWORK.height;
+    prayerRow = undefined;
+  }
   if (prayerRow !== row) paintPrayerEyes(prayerPortrait, 0, row, null);
   if (prayerRow !== row || prayerTone !== tone) paintPrayerEyes(prayerHalf, 1, row, tone);
   prayerRow = row;
@@ -506,6 +508,7 @@ function applyLayout(model) {
   character.style.top = `${model.rect.y}px`;
   character.style.width = `${model.rect.width}px`;
   character.style.height = `${model.rect.height}px`;
+  if (prayerProgress !== null && portraitArtwork?.whiteBlink) paintPrayer(prayerProgress);
   routeCursor(lastCursor);
   if (!flip.settled || (animation && immediate)) wakeSpring();
 }

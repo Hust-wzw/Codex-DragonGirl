@@ -2,7 +2,7 @@ import { WHITE_EYE_SHAPES } from './white-eye-shapes.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const mix = (a, b, t) => a + (b - a) * t;
-function pixel(data, x, y, width, height, c) {
+export function pixel(data, x, y, width, height, c) {
   x = clamp(x, 0, width - 1);
   y = clamp(y, 0, height - 1);
   const ix = Math.min(width - 2, Math.floor(x)), iy = Math.min(height - 2, Math.floor(y));
@@ -61,8 +61,44 @@ export function prepareWhiteBlink(image, eye, context, open, prayer = false) {
   return { morph, frame: context.createImageData(width, height), gaze: open.slice() };
 }
 
-// Prayer holds the same eyelids as a natural blink. During the short enter /
-// exit motion, only these two patches change. The held pose is the native art.
+// Compose the face at the artwork's resolution. Scaling independent canvas
+// layers in CSS can skip whole rows of the thin lashes and chin at pet size.
+export function createPrayerPortrait(image, canvas, eyes) {
+  const { width, height } = canvas;
+  const surface = new OffscreenCanvas(image.width, image.height);
+  const layer = surface.getContext('2d', { willReadFrequently: true });
+  const display = canvas.getContext('2d', { willReadFrequently: true });
+  // Each 2:1 pass averages four neighbouring samples. This keeps thin lines
+  // sharp without missing pixels when the pet is much smaller than its art.
+  const passes = [display];
+  for (let factor = 2; width * factor <= image.width; factor *= 2) {
+    const target = new OffscreenCanvas(width * factor, height * factor);
+    passes.unshift(target.getContext('2d', { willReadFrequently: true }));
+  }
+  for (const context of passes) {
+    context.globalCompositeOperation = 'copy';
+    context.imageSmoothingQuality = passes.length === 1 ? 'high' : 'low';
+  }
+  let drawBlink;
+  return fraction => {
+    layer.clearRect(0, 0, surface.width, surface.height);
+    if (fraction >= 1) layer.drawImage(image.whiteBlink, 0, 0);
+    else {
+      drawBlink ??= createPrayerBlink(image, eyes, Math.min(1, Math.max(.5, 3 * width / image.width)));
+      drawBlink(layer, fraction);
+    }
+    layer.globalCompositeOperation = 'destination-over';
+    layer.drawImage(image, 0, 0);
+    layer.globalCompositeOperation = 'source-over';
+    let source = surface;
+    for (const context of passes) {
+      context.drawImage(source, 0, 0, context.canvas.width, context.canvas.height);
+      source = context.canvas;
+    }
+  };
+}
+
+// Only the two eye patches change while the lids are moving.
 export function createPrayerBlink(image, eyes, scale) {
   const patches = eyes.map(eye => {
     const canvas = new OffscreenCanvas(Math.ceil(eye.width * scale), Math.ceil(eye.height * scale));
@@ -155,6 +191,25 @@ export function createWhiteBlink(open, patch, width, height, eye, {style, hair, 
   };
 }
 
+// A forelock or its shadow can join the open lash for a few columns. Estimate
+// the moving edge from local slopes on both sides, keeping the measured tips.
+function movingLash(columns) {
+  return columns.map((point, index) => {
+    const radius = Math.min(6, index, columns.length - 1 - index);
+    if (radius < 2) return point;
+    const smooth = axis => {
+      const estimates = [point[axis]];
+      for (let offset = 1; offset <= radius; offset++) {
+        const left = columns[index - offset], right = columns[index + offset];
+        estimates.push(mix(left[axis], right[axis], (point[0] - left[0]) / (right[0] - left[0])));
+      }
+      estimates.sort((a, b) => a - b);
+      return estimates[Math.floor(estimates.length / 2)];
+    };
+    return [point[0], smooth(1), smooth(2), point[3]];
+  });
+}
+
 // 祈祷的慢闭眼保留虹膜的纹理坐标。移动的是睫毛和虹膜下缘，
 // 遮挡区域露出当前发型的脸部底图，避免将浅色皮肤边带着一起移动。
 function createPrayerMorph({ open, closed, clean, patch, width, height, opened, shut, first, last, edge }) {
@@ -170,6 +225,10 @@ function createPrayerMorph({ open, closed, clean, patch, width, height, opened, 
     return ink;
   }
   const openInk = inkLayer(open), closedInk = inkLayer(closed);
+  const moving = movingLash(opened);
+  const irisColumns = opened.filter(([, , lid, bottom]) => bottom - lid > 4 * edge);
+  const irisLeft = irisColumns[0]?.[0] ?? opened[0][0];
+  const irisRight = irisColumns.at(-1)?.[0] ?? opened.at(-1)[0];
   const o0 = opened[0][0], o1 = opened.at(-1)[0];
   const c0 = shut[0][0], c1 = shut.at(-1)[0];
   const smooth = n => { const s = clamp(n, 0, 1); return s * s * (3 - 2 * s); };
@@ -179,24 +238,32 @@ function createPrayerMorph({ open, closed, clean, patch, width, height, opened, 
       const x0 = mix(o0, c0, t), x1 = mix(o1, c1, t);
       const enter = smooth(t / .10), finish = smooth((t - .90) / .10);
       const irisVisibility = 1 - smooth((t - .70) / .22);
+      const left = Math.max(irisLeft, x0), right = Math.min(irisRight, x1);
+      const roundness = edge * (3 + 16 * t);
       for (let x = 0; x < width; x++) {
         if (first[x] > last[x]) continue;
         const u = clamp((x - x0) / (x1 - x0), 0, 1);
         const ox = mix(o0, o1, u), cx = mix(c0, c1, u);
-        const [, ot, ob] = at(opened, ox), [, ct, cb] = at(shut, cx);
+        const [, ot, ob] = at(moving, ox), [, ct, cb] = at(shut, cx);
         const [, , originalLid, originalBottom] = at(opened, x);
+        const inset = Math.min((ob - ot) * .22, 2.3 * edge);
         const top = mix(ot, ct, t), lid = mix(ob, cb, t);
-        const bottom = mix(originalBottom, cb, t);
+        // Taper the exposed iris into the ends of the lid. A vertical cut
+        // would leave a dark step where the moving lash becomes shorter.
+        const side = clamp(Math.min(x - left, right - x) / roundness, 0, 1);
+        const taper = Math.sqrt(side * (2 - side));
+        const bottom = Math.min(originalBottom, mix(lid, mix(originalBottom, cb, t), taper));
+        const irisTop = Math.max(lid, originalLid);
+        const visibleIris = bottom > irisTop && originalBottom - originalLid >= edge;
         for (let y = first[x]; y <= last[x]; y++) {
           const i = 4 * (y * width + x);
           if (!patch[i + 3]) continue;
           // The outer lash tails have no iris below them, even while the
           // moving lid is passing through the corresponding source column.
-          const iris = originalBottom - originalLid < edge ? 0 : irisVisibility *
-            cover(x, y, o0, o1, Math.max(lid, originalLid), Math.min(bottom, originalBottom), edge);
+          const iris = visibleIris ? irisVisibility * cover(x, y, left, right, irisTop, bottom, edge) : 0;
           const lash = cover(x, y, x0, x1, top, lid, edge);
           const v = clamp((y - top) / Math.max(.01, lid - top), 0, 1);
-          const oy = mix(ot, ob, v), cy = mix(ct, cb, v);
+          const oy = mix(ot + inset, ob - inset, v), cy = mix(ct, cb, v);
           const lashAlpha = lash ? mix(pixel(openInk, ox, oy, width, height, 3),
             pixel(closedInk, cx, cy, width, height, 3), t) / 255 : 0;
           const rim = iris * smooth(1 - (bottom - y) / (edge * 3.4));

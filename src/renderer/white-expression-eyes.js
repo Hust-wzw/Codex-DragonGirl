@@ -1,5 +1,5 @@
 import { EYE_ARTWORK } from '../shared/gaze.js';
-import { createPrayerBlink, whiteEyeResolution } from './white-blink.js';
+import { createPrayerBlink, pixel, whiteEyeResolution } from './white-blink.js';
 
 const TAU = 2 * Math.PI;
 const mix = (a, b, t) => a + (b - a) * t;
@@ -18,29 +18,24 @@ function readCrop(image, x, y, w, h) {
   return ctx.getImageData(0, 0, w, h);
 }
 
-// The full clean patch may also contain reconstructed blush or hair pixels.
-// Use only the former eye footprint, including its antialiased edge and shadow.
-function cleanEye(art, rect, outline) {
+// The plate's alpha already follows the hairstyle, including the shadows on
+// both sides of the iris. Clipping it to the open eye leaves a circular seam.
+function cleanEye(art, rect) {
   const ctx = surface(rect.width, rect.height);
-  const path = new Path2D();
-  outline.forEach(([x, top], index) => {
-    if (index === 0) path.moveTo(x - rect.x, top - rect.y);
-    else path.lineTo(x - rect.x, top - rect.y);
-  });
-  for (let i = outline.length - 1; i >= 0; i--) {
-    const [x, , , bottom] = outline[i];
-    path.lineTo(x - rect.x, bottom - rect.y);
-  }
-  path.closePath();
-  ctx.fillStyle = ctx.strokeStyle = ctx.shadowColor = '#fff';
-  ctx.shadowBlur = 3;
-  ctx.lineWidth = 13;
-  ctx.lineJoin = 'round';
-  ctx.fill(path);
-  ctx.stroke(path);
-  ctx.shadowBlur = 0;
-  ctx.globalCompositeOperation = 'source-in';
   ctx.drawImage(art.whiteBlinkClean, rect.x, rect.y, rect.width, rect.height, 0, 0, rect.width, rect.height);
+  // Preserve the original pink stitching where the feathered edge reaches
+  // the cheek. Restrict colour sampling to below the iris for tinted eyes.
+  const y = rect.iris.cy + rect.iris.ry - rect.y;
+  const cheek = readCrop(art, rect.x, rect.y + y, rect.width, rect.height - y).data;
+  const strip = ctx.getImageData(0, y, rect.width, rect.height - y);
+  for (let i = 0; i < cheek.length; i += 4) {
+    const alpha = strip.data[i + 3];
+    if (!alpha || alpha >= 250 || cheek[i] <= 180) continue;
+    const pink = cheek[i] - Math.max(cheek[i + 1], cheek[i + 2]);
+    const fringe = clamp((250 - alpha) / 30, 0, 1);
+    strip.data[i + 3] *= 1 - fringe * ease(clamp((pink - 30) / 14, 0, 1));
+  }
+  ctx.putImageData(strip, 0, y);
   return ctx.canvas;
 }
 
@@ -180,12 +175,17 @@ function symbolFor(name, eye) {
   return ctx.canvas;
 }
 
-function columnsOf(pixels) {
+function columnsOf(pixels, minAlpha = 3) {
   const {width,height,data}=pixels;
   const top=new Int16Array(width).fill(height), bottom=new Int16Array(width).fill(-1);
   let left=width,right=-1;
   for(let y=0;y<height;y++) for(let x=0;x<width;x++) {
-    if(data[4*(y*width+x)+3]<3) continue;
+    const i = 4 * (y * width + x), alpha = data[i + 3];
+    // Interpolate premultiplied colours so transparent pixels cannot make a dark fringe.
+    if (alpha < 255) {
+      for (let c = 0; c < 3; c++) data[i + c] *= alpha / 255;
+    }
+    if (alpha < minAlpha) continue;
     top[x]=Math.min(top[x],y); bottom[x]=y;
     left=Math.min(left,x); right=Math.max(right,x);
   }
@@ -203,50 +203,63 @@ function closedInk(art,eye,closed) {
     const ax=x+eye.x;
     while(j<closed.length-2&&closed[j+1][0]<ax)j++;
     const a=closed[j],b=closed[j+1],t=clamp((ax-a[0])/(b[0]-a[0]),0,1);
-    const top=mix(a[1],b[1],t)-eye.y-2,bottom=mix(a[2],b[2],t)-eye.y+2;
+    const top=mix(a[1],b[1],t)-eye.y,bottom=mix(a[2],b[2],t)-eye.y;
     for(let y=0;y<eye.height;y++){
       const i=4*(y*eye.width+x);
-      if(ax<first-1||ax>last+1||y<top||y>bottom){pixels.data[i+3]=0;continue;}
+      // Keep the soft shadow of a paper or wool lash as it opens into a symbol.
+      const distance = Math.max(first - ax, ax - last, top - y, y - bottom);
+      if (distance >= 12) { pixels.data[i+3] = 0; continue; }
       const diff=Math.max(Math.abs(pixels.data[i]-skin.data[i]),
         Math.abs(pixels.data[i+1]-skin.data[i+1]),Math.abs(pixels.data[i+2]-skin.data[i+2]));
       const alpha=Math.min(1,diff/20);
       if(alpha>0&&alpha<1) for(let c=0;c<3;c++)pixels.data[i+c]=skin.data[i+c]+(pixels.data[i+c]-skin.data[i+c])/alpha;
-      pixels.data[i+3]*=alpha;
+      pixels.data[i+3] *= alpha * (1 - ease(clamp((distance - 2) / 10, 0, 1)));
     }
   }
-  return columnsOf(pixels);
+  // Only the opaque lash defines the moving silhouette, not its soft shadow.
+  return columnsOf(pixels, 192);
 }
 
 // Each vertical section of the closed lash opens into one section of the
 // final mark. Both silhouettes share their boundaries throughout the change.
 // A normal iris is never visible behind the spiral or the chevron.
-function openSymbol(ctx,closed,target,t,eye) {
-  const frame=ctx.createImageData(eye.width,eye.height), data=frame.data, w=eye.width;
-  const left=mix(closed.left,target.left,t),right=mix(closed.right,target.right,t);
-  for(let x=Math.ceil(left);x<=Math.floor(right);x++){
-    const u=(x-left)/Math.max(1,right-left);
-    const ax=Math.round(mix(closed.left,closed.right,u)), bx=Math.round(mix(target.left,target.right,u));
-    const at=closed.top[ax],ab=closed.bottom[ax], bt=target.top[bx],bb=target.bottom[bx];
-    if(ab<at||bb<bt)continue;
-    const top=mix(at,bt,t),bot=mix(ab,bb,t);
-    for(let y=Math.ceil(top);y<=bot;y++){
-      const v=(y-top)/Math.max(1,bot-top);
-      const a=4*(Math.round(mix(at,ab,v))*w+ax), b=4*(Math.round(mix(bt,bb,v))*w+bx);
-      const ai=closed.pixels.data, bi=target.pixels.data;
-      const wa=(1-t)*ai[a+3], wb=t*bi[b+3], alpha=wa+wb, i=4*(y*w+x);
-      if(!alpha)continue;
-      for(let c=0;c<3;c++)data[i+c]=(wa*ai[a+c]+wb*bi[b+c])/alpha;
-      data[i+3]=alpha;
+function openSymbol(ctx, closed, target, t, eye) {
+  const { width, height } = eye;
+  const frame = ctx.createImageData(width, height);
+  const left = mix(closed.left, target.left, t), right = mix(closed.right, target.right, t);
+  const edge = (values, x) => mix(values[Math.floor(x)], values[Math.ceil(x)], x - Math.floor(x));
+  for (let x = Math.ceil(left); x <= right; x++) {
+    const u = (x - left) / Math.max(1, right - left);
+    const ax = mix(closed.left, closed.right, u), bx = mix(target.left, target.right, u);
+    const at = edge(closed.top, ax), ab = edge(closed.bottom, ax);
+    const bt = edge(target.top, bx), bb = edge(target.bottom, bx);
+    if (ab < at || bb < bt) continue;
+    const top = mix(at, bt, t), bottom = mix(ab, bb, t);
+    // Shadows outside the silhouette keep their natural width during the morph.
+    for (let y = Math.floor(top) - 12; y <= Math.ceil(bottom) + 12; y++) {
+      const offset = y - clamp(y, top, bottom);
+      const v = clamp((y - top) / Math.max(1, bottom - top), 0, 1);
+      const ay = mix(at, ab, v) + offset, by = mix(bt, bb, v) + offset;
+      const i = 4 * (y * width + x);
+      const alpha = mix(pixel(closed.pixels.data, ax, ay, width, height, 3),
+        pixel(target.pixels.data, bx, by, width, height, 3), t);
+      if (alpha < .5) continue;
+      frame.data[i + 3] = alpha;
+      for (let c = 0; c < 3; c++) {
+        const from = pixel(closed.pixels.data, ax, ay, width, height, c);
+        const to = pixel(target.pixels.data, bx, by, width, height, c);
+        frame.data[i + c] = mix(from, to, t) * 255 / alpha;
+      }
     }
   }
-  ctx.putImageData(frame,0,0);
+  ctx.putImageData(frame, 0, 0);
 }
 
 export class WhiteExpressionEyes {
   constructor(art) {
     this.art=art;
     this.eyes=EYE_ARTWORK.eyes.map((rect,index)=>{
-      const {closed,open}=art.whiteBlinkShape[index];
+      const {closed}=art.whiteBlinkShape[index];
       const right=Boolean(index);
       const x=right?833:487,y=right?752:735;
       const skinCtx=surface(area,area);
@@ -254,7 +267,7 @@ export class WhiteExpressionEyes {
       skinCtx.drawImage(art.whiteBlinkClean,x-middle,y-middle,area,area,0,0,area,area);
       return {rect,right,x,y,style:art.dataset?.whiteArtStyle ?? 'original',
         iris:readCrop(art,x-middle,y-middle,area,area),
-        clean:cleanEye(art,rect,open),skin:skinCtx.getImageData(0,0,area,area),brush:eyelashBrush(art.whiteBlink,closed),
+        clean:cleanEye(art,rect),skin:skinCtx.getImageData(0,0,area,area),brush:eyelashBrush(art.whiteBlink,closed),
         closed:closedInk(art,rect,closed),symbols:new Map(),ctx:surface(rect.width,rect.height)};
     });
   }
