@@ -6,6 +6,10 @@ export class IdleActionCycle {
   blinks = 0;
   nextIndex = 0;
 
+  get dueOnNextBlink() {
+    return this.blinks + 1 === BLINKS_PER_ACTION;
+  }
+
   resetInterval() {
     this.blinks = 0;
   }

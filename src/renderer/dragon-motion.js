@@ -1,3 +1,4 @@
+import { requestMotionFrame, cancelMotionFrame } from './motion-frame.js';
 import { EYE_ARTWORK, stepGaze } from '../shared/gaze.js';
 import { isDragonAsset } from '../shared/characters.js';
 import { dragonOutfit } from '../shared/dragon-gear.js';
@@ -299,7 +300,7 @@ export class DragonMotion {
   wake() {
     if (this.frame) return;
     this.previousTime = performance.now();
-    this.frame = requestAnimationFrame((time) => this.animate(time));
+    this.frame = requestMotionFrame((time) => this.animate(time));
   }
 
   // 双耳同步抖两下，呆毛和外侧发尖沿用各自的回摆轨迹。
@@ -344,7 +345,7 @@ export class DragonMotion {
     this.frame = this.direction.settled && this.cowlick.settled && this.hairFlow.settled
       && this.locks.every((state) => state.settled)
       && (this.breathStarted === null || this.breathPausedAt !== null) && this.pokeStarted === null
-      ? 0 : requestAnimationFrame((next) => this.animate(next));
+      ? 0 : requestMotionFrame((next) => this.animate(next));
   }
 
   // 实际发生变形时才建立画布；重新缩放后仍沿用原来的取样精度与滤镜。
@@ -415,7 +416,7 @@ export class DragonMotion {
   reset() {
     if (!this.enabled) return;
     this.enabled = false;
-    cancelAnimationFrame(this.frame);
+    cancelMotionFrame(this.frame);
     clearTimeout(this.breathTimer);
     this.frame = this.breathTimer = 0;
     this.breathStarted = this.breathPausedAt = this.pokeStarted = null;

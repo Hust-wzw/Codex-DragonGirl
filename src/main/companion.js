@@ -201,6 +201,9 @@ export class Companion {
         nodeIntegration: false,
         sandbox: true,
         webSecurity: true,
+        // 跟随宿主切换时，透明角色小窗可能仍可见却暂时收不到绘制帧。
+        // 真正隐藏时仍由 visible 布局显式暂停动画。
+        backgroundThrottling: !(process.platform === 'win32' && view === 'character'),
       },
     });
     // Windows 的角色窗口会丢弃部分后台按下。显示前接管原生鼠标激活，角色仍不抢焦点。

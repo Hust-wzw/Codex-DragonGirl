@@ -49,8 +49,9 @@ async function expression() {
 async function seek(time) {
   await page.evaluate(async (time) => {
     const { sadFrame } = await import('../shared/sad.js');
+    const { cancelMotionFrame } = await import('./motion-frame.js');
     const tracker = window.__sadTracker;
-    cancelAnimationFrame(tracker.frame);
+    cancelMotionFrame(tracker.frame);
     tracker.frame = 0;
     tracker.expressionStarted = null;
     tracker.expressionName = 'sad';

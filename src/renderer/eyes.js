@@ -1,3 +1,4 @@
+import { requestMotionFrame, cancelMotionFrame } from './motion-frame.js';
 import { EYE_ARTWORK, eyeTrackingEnabled, eyeWarpWeight, gazeTarget, stepGaze, bodyFollowPose } from '../shared/gaze.js';
 import { isDragonAsset } from '../shared/characters.js';
 import { BLINK_DURATION, blinkAmount, nextBlinkDelay, blinkColumn, blinkSourceY, blinkSkinCoverage } from '../shared/blink.js';
@@ -225,7 +226,7 @@ export class EyeTracker {
     clearTimeout(this.expressionTimer);
     this.expressionTimer = 0;
     this.previousTime = performance.now();
-    this.frame = requestAnimationFrame((time) => this.animate(time));
+    this.frame = requestMotionFrame((time) => this.animate(time));
   }
 
   // 不因连续鼠标消息重新计时，鼠标不动时也会自然轻眨双眼。
@@ -444,7 +445,8 @@ export class EyeTracker {
       this.blink = blinkAmount(elapsed);
       if (elapsed >= BLINK_DURATION) {
         this.blinkStarted = null;
-        completedIdleBlink = this.expressionStarted === null;
+        // 切回窗口时过期的眨眼只恢复睁眼，不能触发待机动作。
+        completedIdleBlink = this.expressionStarted === null && elapsed < BLINK_DURATION + 180;
         this.scheduleBlink();
       }
     }
@@ -461,7 +463,7 @@ export class EyeTracker {
       return;
     }
     this.frame = !held && this.current.settled && this.body.settled && this.blinkStarted === null && this.expressionStarted === null
-      ? 0 : requestAnimationFrame((next) => this.animate(next));
+      ? 0 : requestMotionFrame((next) => this.animate(next));
     // 新动作可能重置眼睛或启动自己的动画帧，等本帧画完再通知。
     if (completedIdleBlink) this.onNaturalBlinkEnd?.();
   }
@@ -472,7 +474,7 @@ export class EyeTracker {
     this.cancelExpression();
     this.cancelBlink();
     this.blinkingEnabled = false;
-    cancelAnimationFrame(this.frame);
+    cancelMotionFrame(this.frame);
     this.frame = 0;
     this.current = { x: 0, y: 0 };
     this.target = { x: 0, y: 0 };

@@ -27,7 +27,7 @@ DragonGirl is a desktop companion and a **dashboard for Codex quotas and local u
 
   ![DragonGirl with loose hair in all six white outfit art styles](assets/readme/white-outfit-art-styles.webp)
 
-- **White outfit idle actions.** In System Settings → Appearance, turn on **Cycle idle actions** to play an action after every three natural blinks. The cycle runs through crying, praying, heart eyes, stunned eyes, spiral eyes, and omurice, then repeats. Tap DragonGirl at any point for her usual ear movement, eye glow, and bounce. The cycle is off by default, works with all six white outfit hairstyles and art styles, and pauses while hidden or dragged. It respects the motion, blinking, expressions, and system reduced-motion settings.
+- **White outfit idle actions.** In System Settings → Appearance, turn on **Cycle idle actions** to play an action after every three natural blinks. DragonGirl keeps her eyes open for 0.9 seconds before starting the action. The cycle runs through crying, praying, heart eyes, stunned eyes, spiral eyes, and omurice, then repeats. Tap DragonGirl at any point for her usual ear movement, eye glow, and bounce. The cycle is off by default, works with all six white outfit hairstyles and art styles, and pauses while hidden or dragged. It respects the motion, blinking, expressions, and system reduced-motion settings.
 
   [Compare the six expressions before and after the change](assets/readme/white-action-eyes-comparison.webp). The columns show the same animation time, first during the transition and then during the hold.
 

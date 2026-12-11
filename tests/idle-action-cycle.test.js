@@ -4,8 +4,11 @@ import { normalizeSettings } from '../src/core/settings.js';
 import { IdleActionCycle } from '../src/renderer/idle-action-cycle.js';
 
 function nextAction(cycle) {
+  assert.equal(cycle.dueOnNextBlink, false);
   assert.equal(cycle.afterBlink(), null);
+  assert.equal(cycle.dueOnNextBlink, false);
   assert.equal(cycle.afterBlink(), null);
+  assert.equal(cycle.dueOnNextBlink, true);
   return cycle.afterBlink();
 }
 

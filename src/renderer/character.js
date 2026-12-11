@@ -1,3 +1,4 @@
+import { requestMotionFrame, cancelMotionFrame } from './motion-frame.js';
 import { t, useLanguage } from '../shared/i18n.js';
 import { translateDocument } from './i18n-dom.js';
 import { SoundEngine } from './audio.js';
@@ -51,6 +52,8 @@ let assetLoading;
 let expressionRequest = 0;
 let preparingFace = null;
 let idleAction = null;
+const IDLE_PAUSE_MS = 900;
+let idlePauseTimer = 0;
 let decodedPortrait;
 let portraitArtwork;
 let paintedAsset;
@@ -162,7 +165,7 @@ function canAnimatePrayer() {
 // 集中取消待机计时和过渡帧，连选时直接接上当前动作进度。
 function clearPrayerTiming() {
   clearTimeout(prayerTimer);
-  cancelAnimationFrame(prayerFrame);
+  cancelMotionFrame(prayerFrame);
   prayerTimer = prayerFrame = 0;
 }
 
@@ -231,7 +234,7 @@ function transitionPrayer(target) {
     if (amount < 1) {
       const eased = amount * amount * (3 - 2 * amount);
       paintPrayer(from + (target - from) * eased);
-      prayerFrame = requestAnimationFrame(step);
+      prayerFrame = requestMotionFrame(step);
     } else if (target === 1) {
       paintPrayer(1);
       prayerFrame = 0;
@@ -478,6 +481,7 @@ function applyLayout(model) {
   if (model.asset !== layout?.asset || model.visible === false || document.hidden || model.praying
     || model.appearance?.settings?.expressionsEnabled === false) expressionRequest += 1;
   layout = model;
+  if (model.visible === false || document.hidden) finishPointer(null, true);
   const request = portraitRequest(model);
   if (!idleCycleEnabled() || paintedKey !== request.key) {
     // 祈祷式编程可直接接过待机合掌，避免先放手再抬手。
@@ -546,13 +550,13 @@ function animate(time) {
   const next = spring.step(seconds);
   previousTime = time;
   paintPose(next);
-  animation = next.settled && flip.settled ? 0 : requestAnimationFrame(animate);
+  animation = next.settled && flip.settled ? 0 : requestMotionFrame(animate);
 }
 
 // 连点沿用弹簧当前速度，尊重系统减少动态效果设置。
 function wakeSpring() {
   if (reducedMotion.matches || layout?.visible === false || document.hidden || layout?.appearance?.settings?.motion === false) {
-    cancelAnimationFrame(animation);
+    cancelMotionFrame(animation);
     animation = 0;
     flip.finish();
     paintPose({ scaleX: spring.target[0], scaleY: spring.target[1], angle: 0 });
@@ -560,7 +564,7 @@ function wakeSpring() {
   }
   if (animation) return;
   previousTime = performance.now();
-  animation = requestAnimationFrame(animate);
+  animation = requestMotionFrame(animate);
 }
 
 // 使用屏幕坐标发送位移，原生窗口移动不会改变手势的起点。
@@ -639,6 +643,8 @@ function idleCycleEnabled() {
 }
 
 function interruptIdleAction() {
+  clearTimeout(idlePauseTimer);
+  idlePauseTimer = 0;
   idleCycle.resetInterval();
   if (!idleAction) return;
   const action = idleAction;
@@ -652,15 +658,33 @@ function interruptIdleAction() {
   }
 }
 
+function canStartIdleAction() {
+  return idleCycleEnabled() && !assetLoading && preparingFace === null && prayerProgress === null
+    && eyes.blinkStarted === null && eyes.expressionStarted === null && dragonMotion.pokeStarted === null;
+}
+
 function onIdleBlink() {
-  if (!idleCycleEnabled() || assetLoading || preparingFace !== null || prayerProgress !== null
-    || eyes.expressionStarted !== null || dragonMotion.pokeStarted !== null) {
-    idleCycle.resetInterval();
+  if (!canStartIdleAction()) {
+    interruptIdleAction();
     return;
   }
-  // 上个动作结束、恢复自然眨眼后，才开始为下一个动作计数。
-  idleAction = idleCycle.afterBlink();
-  if (idleAction) void showExpression({ name: idleAction, source: 'idle' }, true);
+  if (idlePauseTimer) return;
+  idleAction = null;
+  if (!idleCycle.dueOnNextBlink) {
+    idleCycle.afterBlink();
+    return;
+  }
+  // 第三次完全睁眼后留一拍。真正开始时才推进次序，被点击或切走不会跳过动作。
+  const due = performance.now() + IDLE_PAUSE_MS;
+  idlePauseTimer = setTimeout(() => {
+    idlePauseTimer = 0;
+    if (!canStartIdleAction() || performance.now() > due + 500) {
+      idleCycle.resetInterval();
+      return;
+    }
+    idleAction = idleCycle.afterBlink();
+    if (idleAction) void showExpression({ name: idleAction, source: 'idle' }, true);
+  }, IDLE_PAUSE_MS);
 }
 
 // 短表情可互相接替；读祷文时保留合掌，后台任务不能打断。
@@ -737,6 +761,11 @@ async function start() {
     lastInteractive = enabled;
   });
   bridge.onDragging((dragging) => {
+    // 快速松手或切换宿主后，主进程发来的拖动通知可能晚于本地的释放。
+    if (activePointer === null) {
+      stage.dataset.gesture = 'idle';
+      return;
+    }
     if (dragging) {
       interruptIdleAction();
       sound.cancelInteraction();
@@ -771,7 +800,7 @@ async function start() {
   window.addEventListener('pagehide', () => {
     interruptIdleAction();
     expressionRequest += 1;
-    cancelAnimationFrame(animation);
+    cancelMotionFrame(animation);
     animation = 0;
     flip.finish();
     stopPrayer();
