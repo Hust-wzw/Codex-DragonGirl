@@ -383,7 +383,6 @@ export class Dashboard {
     const settings = this.monitor.settings,
       selected = this.selected();
     this.primary.instanceId = selected?.id;
-    this.primary.instanceName = selected ? instanceLabel(selected, settings) : undefined;
     this.primary.home = selected?.home;
     // 共用账户目录的多个进程失去前台时，继续跟随刚才使用的那一个。
     const primaryProcess = followProcess(this.monitor.processes, selected?.home, this.primary.followPID);
@@ -395,8 +394,9 @@ export class Dashboard {
               p.pid !== primaryProcess?.pid && this.latest?.instances.some((i) => i.home === p.home),
           )
         : [];
+    // 进程号可能被另一实例复用，此时不能继续使用旧目录的状态和位置。
     for (const [pid, pet] of this.pets)
-      if (!extra.some((p) => p.pid === pid)) {
+      if (!extra.some((p) => p.pid === pid && p.home === pet.home)) {
         await pet.stop();
         this.pets.delete(pid);
       }
@@ -422,6 +422,7 @@ export class Dashboard {
     if (this.stopping || this.monitor.stopped) return;
     for (const pet of [this.primary, ...this.pets.values()]) {
       const i = this.latest?.instances.find((i) => i.id === pet.instanceId);
+      pet.instanceName = i ? instanceLabel(i, settings) : undefined;
       const appearance = companionAppearance(settings, this.assetDirectory, i?.taskState || 'idle');
       const key = JSON.stringify(appearance);
       if (key !== pet.appearanceKey) {
@@ -491,7 +492,7 @@ export class Dashboard {
   // 跟随模式取所属宿主，桌面模式优先取前台 Codex，找不到有效窗口时不创建特效层。
   prayerWaveTarget(pet) {
     const hosts = this.monitor.processes;
-    const linked = hosts.find((host) => host.pid === pet.followPID);
+    const linked = hosts.find((host) => host.pid === pet.followPID && host.home === pet.home);
     const frame = pet.followMode ? codexWindowFrame(linked)
       : codexWindowFrame(hosts.find((host) => host.frontmost)) || codexWindowFrame(linked);
     return frame && { frame, order: this.monitor.windowOrder, normalWindows: this.monitor.normalWindows };
@@ -516,7 +517,7 @@ export class Dashboard {
         pet.syncPrayerWave();
         continue;
       }
-      const frame = codexWindowFrame(this.monitor.processes.find((p) => p.pid === pet.followPID));
+      const frame = codexWindowFrame(this.monitor.processes.find((p) => p.pid === pet.followPID && p.home === pet.home));
       pet.followFrame(frame, this.pendingFollowOffsets.get(pet.home) || settings.followOffsets[pet.home] || { x: 1, y: 1 }, {
         order: this.monitor.windowOrder, normalWindows: this.monitor.normalWindows,
       });
@@ -716,6 +717,8 @@ export class Dashboard {
       const persist = (settings) => this.monitor.saveSettings(command === 'replace-settings'
         ? settings : (current) => ({
             ...settings,
+            // 添加目录单独即时保存，普通表单的旧草稿不能撤销它。导入和重置仍可整体替换。
+            manualHomes: current.manualHomes,
             followOffsets: current.followOffsets,
             kannaOutfitId: current.kannaOutfitId,
             maroOutfitId: current.maroOutfitId,
@@ -745,13 +748,15 @@ export class Dashboard {
         properties: ['openDirectory'],
         message: t('dashboard.select-a-codex-data-folder-containing-sessions'),
       });
-      if (result.canceled) return false;
-      await this.monitor.saveSettings({
-        ...this.monitor.settings,
-        manualHomes: [...this.monitor.settings.manualHomes, result.filePaths[0]],
-        hiddenHomes: this.monitor.settings.hiddenHomes.filter((h) => h !== result.filePaths[0]),
-      });
-      return true;
+      if (result.canceled || !result.filePaths.length) return false;
+      // 隐藏列表和实例发现使用真实路径，选择目录链接时也应能恢复显示。
+      const home = await fs.realpath(result.filePaths[0]);
+      await this.monitor.saveSettings((current) => ({
+        ...current,
+        manualHomes: [...current.manualHomes, home],
+        hiddenHomes: current.hiddenHomes.filter((h) => h !== home),
+      }));
+      return home;
     }
     if (command === 'import-character') return this.importCharacter();
     // 音效库独立于设置草稿，导入、重命名和升级都沿用同一个片段编号。

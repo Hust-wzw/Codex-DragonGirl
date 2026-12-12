@@ -647,9 +647,12 @@ function applySnowSettings({ snowEnabled, snowSpeed, snowStyle }) {
 }
 
 // 桌面后台推送同步已保存的角色，表单中正在编辑的设置继续保留。
-function receive(next) {
+function receive(next, refreshInstances = false) {
   syncCharacterDraft(state?.settings, next.settings);
+  const instancesChanged = draft && next.instances && (state.instances.length !== next.instances.length
+    || next.instances.some((item, i) => item.id !== state.instances[i].id || item.name !== state.instances[i].name));
   state = { ...state, ...next };
+  if (draft && (refreshInstances || instancesChanged)) renderInstanceSettings();
   applySnowSettings(state.settings);
   renderMonitorStatus();
   if (activeTab === 'overview') renderOverview();
@@ -939,11 +942,7 @@ function fillSettings(settings) {
       field.value = t('bubble.default-template');
     else if (typeof value !== 'object') field.value = value;
   }
-  updateSelect(
-    '#selected-home',
-    state.instances.map((i) => [i.home, instanceLabel(i, state.settings)]),
-    state.nativeDesktop ? t('ui.follow-the-active-instance') : t('dashboard.select-instance-automatically'),
-  );
+  renderInstanceSettings();
   form.elements.selectedHome.value = draft.selectedHome;
   syncSnowControls(form);
   form.elements.scale.value = appearance?.scale || 1;
@@ -957,7 +956,6 @@ function fillSettings(settings) {
     : t('dashboard.check-window-permissions-if-following-fails-usage');
   if (activeTab === 'settings' && activeSettingsTab === 'sound') renderSoundSettings();
   if (state.startupSupported) void refreshStartupStatus();
-  renderInstanceSettings();
   renderPrices();
   syncSelects(form);
   for (const range of form.querySelectorAll('input[type=range]')) updateRange(range);
@@ -1048,10 +1046,28 @@ async function refreshAudioStatus() {
   } catch { $('#audio-library-status').textContent = t('dashboard.couldn-t-read-the-built-in-sound'); }
 }
 // 别名和显示隐藏仅属于龙娘，不改变 Cockpit 的实例注册表。
+async function addHome() {
+  const home = await call('add-home');
+  if (!home) return;
+  if (draft) {
+    // 仅合并本次添加，保留尚未保存的别名、其他隐藏选择和表单输入。
+    draft.manualHomes = [...new Set([...draft.manualHomes, home])];
+    draft.hiddenHomes = draft.hiddenHomes.filter(h => h !== home);
+  }
+  // 推送限频，主动取得已保存的快照，避免立即取消表单时又恢复旧的隐藏列表。
+  receive(await call('snapshot'), true);
+}
+
 function renderInstanceSettings() {
+  updateSelect(
+    '#selected-home',
+    state.instances.map((i) => [i.home, instanceLabel(i, state.settings)]),
+    state.nativeDesktop ? t('ui.follow-the-active-instance') : t('dashboard.select-instance-automatically'),
+  );
   const box = $('#instance-settings');
   box.replaceChildren();
   for (const i of state.instances) {
+    if (draft.hiddenHomes.includes(i.home)) continue;
     const row = node('div', 'instance-setting'),
       label = node('div', '', instanceLabel(i, state.settings)),
       input = node('input'),
@@ -1067,7 +1083,7 @@ function renderInstanceSettings() {
     hide.type = 'button';
     hide.onclick = () => {
       draft.hiddenHomes = [...new Set([...draft.hiddenHomes, i.home])];
-      row.hidden = true;
+      renderInstanceSettings();
       markDirty();
     };
     row.append(label, input, hide);
@@ -1078,6 +1094,7 @@ function renderInstanceSettings() {
     reset.type = 'button';
     reset.onclick = () => {
       draft.hiddenHomes = [];
+      renderInstanceSettings();
       markDirty();
       toast(t('dashboard.hidden-instances-will-appear-after-saving'));
     };
@@ -1241,8 +1258,8 @@ async function start() {
       markDirty();
     });
   action('#refresh', refreshAccounts);
-  action('#add-home', () => call('add-home'));
-  action('#settings-add-home', () => call('add-home'));
+  action('#add-home', addHome);
+  action('#settings-add-home', addHome);
   action('#goto-usage', () => switchTab('usage'));
   action('#toggle-filter', () => {
     const panel = $('#filter-panel');

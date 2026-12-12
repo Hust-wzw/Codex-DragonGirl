@@ -50,9 +50,17 @@ test('自动发现五个目录并按 realpath 去重', async (t) => {
     await fs.mkdir(path.join(root, '.cockpit_tools/instances/codex', String(i)), { recursive: true });
   const link = path.join(root, 'alias');
   await fs.symlink(path.join(root, '.codex'), link, process.platform === 'win32' ? 'junction' : 'dir');
-  const homes = await discoverHomes(normalizeSettings({ manualHomes: [link] }), [], root);
+  const home = await fs.realpath(path.join(root, '.codex'));
+  const running = [{ home, pid: 101 }, { home: link, pid: 102 }];
+  const homes = await discoverHomes(normalizeSettings({ manualHomes: [link] }), running, root);
   assert.equal(homes.length, 5);
   assert.equal(new Set(homes.map((h) => h.id)).size, 5);
+  assert.deepEqual(homes.find(h => h.home === home).processes.map(p => p.pid), [101, 102]);
+  // 重选默认目录或选中它的链接，不应把默认实例改名为目录名或链接名。
+  for (const manualHomes of [[link], [home]]) {
+    const [first] = await discoverHomes(normalizeSettings({ manualHomes }), running, root);
+    assert.deepEqual([first.name, first.origin], ['默认 Codex', '默认目录']);
+  }
 });
 
 // 真正的服务端窗口必须保留；只有周窗口时不会补出伪造 5h。
