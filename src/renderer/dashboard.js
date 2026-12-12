@@ -8,7 +8,8 @@ import { SoundLibraryView } from './sound-library.js';
 import { enhanceSelects, syncSelects, closeSelects, destroySelects } from './select.js';
 import { planLabel, instanceLabel, modelLabel, originLabel, quotaAvailableWindows, usageSourceLabel, windowLabel } from '../shared/presentation.js';
 import { SoundEngine } from './audio.js';
-import { dayKey, midnight, nextDay, formatterForZone } from '../shared/time.js';
+import { dayKey, midnight, formatterForZone } from '../shared/time.js';
+import { ledgerQuery, projectName, projectOptions, rangeDays } from '../shared/ledger-filter.js';
 import { activityCalendar, activityLevel } from '../shared/activity.js';
 import { CHARACTERS } from '../shared/characters.js';
 import { PRICE_DATE } from '../shared/pricing.js';
@@ -77,7 +78,7 @@ function toast(message) {
 // 复用各处既定的数字精度与日期格式，后台刷新时直接格式化最新数值。
 const moneyPrecision = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
 const resetFields = { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
-let compactNumber, standardMoney, compactMoney, resetClock, creditExpiry;
+let compactNumber, standardMoney, compactMoney, resetClock, creditExpiry, activityDate;
 
 // 格式器随已选语言更新，定时刷新额度时复用同一组实例。
 function applyFormats() {
@@ -86,6 +87,7 @@ function applyFormats() {
   compactMoney = new Intl.NumberFormat(locale, { ...moneyPrecision, notation: 'compact' });
   resetClock = formatterForZone(locale, resetFields);
   creditExpiry = formatterForZone(locale, { ...resetFields, year: 'numeric' });
+  activityDate = formatterForZone(locale, { year: 'numeric', month: 'numeric', day: 'numeric' });
 }
 
 // 统计数字保留两位小数的紧凑写法。
@@ -494,10 +496,7 @@ function accountCard(instance) {
   focus.addEventListener('click', () => {
     if (instance.running) void call('focus', instance.id);
     else {
-      $('#filter-home').value = instance.id;
-      filter = { home: instance.id };
-      threadPage = 1;
-      updateFilterButton();
+      resetFilters(instance.id);
       switchTab('usage');
     }
   });
@@ -665,7 +664,7 @@ function receive(next) {
   );
   updateSelect(
     '#filter-project',
-    (state.projects || []).map((p) => [p, p.split('/').pop() || p]),
+    projectOptions(state.projects || []),
     t('ui.all-projects'),
   );
   updateSelect(
@@ -678,10 +677,10 @@ function receive(next) {
   if (activeTab === 'usage' && !reportLoading && reportKey() !== report?.revision) void loadReport();
 }
 // 数据版本与显示偏好共同决定账本是否需要更新，空闲索引不重建热力图。
-function reportKey() {
+function reportKey(today = dayKey(Date.now(), state.settings.timezone)) {
   return JSON.stringify([state.dataRevision ?? state.indexedAt, state.settings.timezone,
     state.settings.currency, state.settings.exchangeRate, state.settings.prices,
-    dayKey(Date.now(), state.settings.timezone)]);
+    today]);
 }
 // 筛选面板只是草稿；按钮标记仅由已经提交的条件决定。
 function updateFilterButton() {
@@ -724,32 +723,53 @@ async function refreshAccounts() {
     renderRefresh();
   }
 }
-// 日期筛选采用所选时区的自然日边界，结束日期包含整天。
+function resetFilters(home = '') {
+  for (const field of document.querySelectorAll('#filter-panel select, #filter-panel input')) field.value = '';
+  $('#filter-home').value = home;
+  $('#thread-search').value = '';
+  syncSelects($('#filter-panel'));
+  for (const button of document.querySelectorAll('[data-range]'))
+    button.classList.toggle('selected', button.dataset.range === 'all');
+  filter = home ? { home } : {};
+  threadPage = 1;
+  activityYear = undefined;
+  updateFilterButton();
+}
+
+function showRange(range, today) {
+  const { fromDay, toDay } = rangeDays(range, today);
+  $('#filter-from').value = fromDay;
+  $('#filter-to').value = toDay;
+}
+
+// 表单与已应用的筛选分开；后台刷新不能提交用户尚在编辑的条件。
 function currentFilter() {
+  const range = $('[data-range].selected')?.dataset.range;
   return {
     home: $('#filter-home').value,
     model: $('#filter-model').value,
     source: $('#filter-source').value,
     project: $('#filter-project').value,
     tier: $('#filter-tier').value,
-    ...($('#filter-from').value
-      ? { from: midnight($('#filter-from').value, state.settings.timezone) }
-      : {}),
-    ...($('#filter-to').value
-      ? { to: midnight(nextDay($('#filter-to').value), state.settings.timezone) }
-      : {}),
+    range: range === 'all' ? undefined : range,
+    fromDay: $('#filter-from').value,
+    toDay: $('#filter-to').value,
   };
 }
 // 查询只在必要时执行，失败后保留上次完整结果。
 async function loadReport() {
   if (!state) return;
   const request = ++reportRequest;
-  const query = { ...filter };
+  const today = dayKey(Date.now(), state.settings.timezone);
+  const range = $('[data-range].selected')?.dataset.range;
+  if (range) showRange(range, today);
+  const query = ledgerQuery(filter, state.settings.timezone, today);
   const indexedAt = state.indexedAt;
-  const revision = reportKey();
+  const revision = reportKey(today);
   let loaded = false;
   reportLoading = true;
   $('#apply-filter').disabled = true;
+  $('#export-csv').disabled = $('#export-json').disabled = true;
   try {
     const next = await call('report', query);
     if (request !== reportRequest) return;
@@ -761,6 +781,7 @@ async function loadReport() {
     if (request === reportRequest) {
       reportLoading = false;
       $('#apply-filter').disabled = false;
+      $('#export-csv').disabled = $('#export-json').disabled = !loaded;
       if (loaded && activeTab === 'usage' && reportKey() !== revision) void loadReport();
     }
   }
@@ -858,7 +879,7 @@ function renderThreads() {
   const start = (threadPage - 1) * THREAD_PAGE_SIZE;
   for (const thread of threads.slice(start, start + THREAD_PAGE_SIZE)) {
     const row = node('tr'),
-      name = node('td', '', `${thread.parent ? '↳ ' : ''}${thread.project.split('/').pop() || t('dashboard.unknown-project')}`);
+      name = node('td', '', `${thread.parent ? '↳ ' : ''}${projectName(thread.project) || t('dashboard.unknown-project')}`);
     name.title = thread.project;
     name.append(node('small', 'thread-sub', thread.thread.slice(0, 18)));
     // 同一会话可能同时有已估算与未估算的请求，金额只代表已覆盖部分。
@@ -879,7 +900,7 @@ function renderThreads() {
       node('td', '', compact(thread.tokens)),
       node('td', '', compact(subtree(thread, threadChildren))),
       cost,
-      node('td', '', new Date(thread.lastAt).toLocaleDateString(locale)),
+      node('td', '', activityDate(state.settings.timezone).format(thread.lastAt)),
     );
     body.append(row);
   }
@@ -1231,7 +1252,7 @@ async function start() {
   });
   action('#apply-filter', async () => {
     const next = currentFilter();
-    if (next.from && next.to && next.from >= next.to) {
+    if (next.fromDay && next.toDay && next.fromDay > next.toDay) {
       toast(t('dashboard.the-start-date-must-be-on-or'));
       return;
     }
@@ -1242,18 +1263,11 @@ async function start() {
     await loadReport();
   });
   action('#clear-filter', async () => {
-    for (const field of document.querySelectorAll('#filter-panel select, #filter-panel input')) field.value = '';
-    syncSelects($('#filter-panel'));
-    for (const button of document.querySelectorAll('[data-range]'))
-      button.classList.toggle('selected', button.dataset.range === 'all');
-    filter = {};
-    threadPage = 1;
-    activityYear = undefined;
-    updateFilterButton();
+    resetFilters();
     await loadReport();
   });
-  action('#export-csv', () => call('export-csv', report?.filter || filter));
-  action('#export-json', () => call('export-json', report?.filter || filter));
+  action('#export-csv', () => call('export-csv', report.filter));
+  action('#export-json', () => call('export-json', report.filter));
   $('#thread-search').addEventListener('input', () => {
     threadPage = 1;
     if (report) renderThreads();
@@ -1288,13 +1302,7 @@ async function start() {
   });
   for (const b of document.querySelectorAll('[data-range]'))
     b.onclick = () => {
-      const today = dayKey(Date.now(), state.settings.timezone);
-      $('#filter-to').value = b.dataset.range === 'all' ? '' : today;
-      const d = new Date(today + 'T12:00:00Z');
-      if (b.dataset.range === 'month') d.setUTCDate(1);
-      else if (b.dataset.range !== 'today' && b.dataset.range !== 'all')
-        d.setUTCDate(d.getUTCDate() - Number(b.dataset.range) + 1);
-      $('#filter-from').value = b.dataset.range === 'all' ? '' : d.toISOString().slice(0, 10);
+      showRange(b.dataset.range, dayKey(Date.now(), state.settings.timezone));
       for (const button of document.querySelectorAll('[data-range]'))
         button.classList.toggle('selected', button === b);
     };
@@ -1384,14 +1392,14 @@ async function start() {
       input: Number(values[0]),
       cached: Number(values[1]),
       output: Number(values[2]),
-      fast: Math.max(0, Number($('#price-fast').value) || 1),
-      flex: Math.max(0, Number($('#price-flex').value) || 1),
+      fast: Math.max(0, Number($('#price-fast').value || 1)),
+      flex: Math.max(0, Number($('#price-flex').value || 1)),
       cacheWrite:
         $('#price-write').value === ''
           ? Number(values[0])
           : Math.max(0, Number($('#price-write').value)),
       effective: $('#price-effective').value
-        ? new Date(midnight($('#price-effective').value, state.settings.timezone)).toISOString()
+        ? new Date(midnight($('#price-effective').value, $('#timezone').value || state.settings.timezone)).toISOString()
         : '',
     } };
     markDirty();

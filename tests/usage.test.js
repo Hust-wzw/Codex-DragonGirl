@@ -362,6 +362,26 @@ test('请求记录去重，混合格式不丢旧用量', async (t) => {
   assert.equal(ledger.report().total, 140);
 });
 
+test('无账号标识时请求只覆盖本目录的累计快照，同一已知账号仍跨目录去重', async (t) => {
+  const { dir, ledger } = await fixture(t);
+  const usage = { input_tokens: 50, total_tokens: 50 };
+  for (const [i, account] of ['', 'known', '', 'known'].entries()) {
+    const meta = event('session_meta', { id: 'thread-' + i, creator_account_id: account }, 0);
+    const legacy = path.join(dir, 'legacy-' + i + '.jsonl');
+    const native = path.join(dir, 'native-' + i + '.jsonl');
+    await fs.writeFile(legacy, [meta, count(50, 2)].map(JSON.stringify).join('\n') + '\n');
+    await ledger.scanFile(legacy, 'old-' + i);
+    const request = event('token_usage_record', {
+      response_id: 'response-' + i, usage,
+      ...(i >= 2 ? { turn_token_usage: usage, thread_token_usage: usage } : {}),
+    }, 2);
+    await fs.writeFile(native, [meta, request].map(JSON.stringify).join('\n') + '\n');
+    await ledger.scanFile(native, 'new-' + i);
+    assert.equal(ledger.report({ home: 'old-' + i }).total, account ? 0 : 50);
+    assert.equal(ledger.report({ home: 'new-' + i }).total, 50);
+  }
+});
+
 // 文件被重写时从新内容重建，同一请求的归档副本不被误删。
 test('截断重建保留其他副本的事件', async (t) => {
   const { dir, ledger } = await fixture(t);
