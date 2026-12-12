@@ -4,9 +4,13 @@ import { instanceLabel, planLabel, windowLabel } from '../shared/presentation.js
 import { syncSelects } from './select.js';
 import { TestPreview } from './test-preview.js';
 
-// Astra 默认型号按优先顺序排列，兼容尚未提供 6.2 的账号。
-const DEFAULT_MODEL = 'gpt-6.2-astra';
-const ASTRA_MODELS = new Map([[DEFAULT_MODEL, 'GPT-6.2 Astra'], ['gpt-6-astra', 'GPT-6 Astra']]);
+// 按新旧顺序选择共同可用的 Astra，兼容仍在等待推送的账号。
+const DEFAULT_MODEL = 'gpt-6.3-astra';
+const ASTRA_MODELS = new Map([
+  [DEFAULT_MODEL, 'GPT-6.3 Astra'],
+  ['gpt-6.2-astra', 'GPT-6.2 Astra'],
+  ['gpt-6-astra', 'GPT-6 Astra'],
+]);
 
 // 账号和回答一律按纯文本创建，生成页面只进入独立来源的沙箱。
 function element(tag, className, text) {

@@ -203,13 +203,15 @@ export function priceUsage(row, prices = {}) {
   const ultrafast = promotion && row.time < promotion.endsAt ? promotion.multiplier : price.ultrafast;
   // 默认选择和缺失记录允许按标准档估算，明确记录的其他档位需要适用费率。
   const standard = !row.tier || ['unknown', 'auto', 'default', 'standard'].includes(row.tier);
+  // Batch 和 Flex 各自匹配费率，避免把批处理的折扣套到 Flex 请求上。
+  const discounted = row.tier === 'batch' || row.tier === 'flex';
   const multiplier =
     row.tier === 'ultrafast'
       ? ultrafast
       : fast
         ? price.fast
-        : row.tier === 'flex'
-          ? price.flex
+        : discounted
+          ? price[row.tier]
           : standard ? 1 : undefined;
   if (multiplier === undefined) return { amount: null, reason: 'tier-price' };
   const amount =

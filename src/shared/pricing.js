@@ -1,5 +1,5 @@
 // 官方 API 单价以美元 / 百万 Tokens 表示。价格核对日期与各费率的生效日期分别维护。
-export const PRICE_DATE = '2026-11-30';
+export const PRICE_DATE = '2026-12-12';
 export const PRICE_SOURCE = 'https://developers.openai.com/api/docs/pricing';
 
 // 6.2 两个型号共用长上下文门槛和速度倍率，极速优惠按太平洋时间到期。
@@ -29,6 +29,17 @@ const GPT_6_SOL_LUNA_RELEASE = '2026-09-22T00:00:00-07:00';
 // 历史变更见 https://developers.openai.com/api/docs/changelog 与 https://openai.com/index/gpt-5-6/ 。
 // 缓存写入采用 30 分钟标准费率。5.6 Sol 优惠结束后的费率待官方确认。
 export const BUILTIN_PRICES = Object.freeze({
+  // 6.3 Astra 的半价档适用于 Batch。缓存写入继续采用账本的 30 分钟费率。
+  'gpt-6.3-astra': [{
+    input: 8,
+    cached: 0.4,
+    cacheWrite: 10,
+    output: 40,
+    fast: 2,
+    batch: 0.5,
+    longThreshold: 272000,
+    effective: '2026-12-11T00:00:00-08:00',
+  }],
   'gpt-6.2-astra': [{
     ...GPT_62_TERMS,
     input: 8,

@@ -142,7 +142,13 @@ async function checkChangelog(page, language) {
   await page.locator('[data-tab="changelog"]').click();
   assert.equal(await page.locator('#title').textContent(), catalog.messages['changelog.title']);
   assert.equal(await page.locator('.release-entry').count(), RELEASE_DATES.length + 1);
-  assert.equal(await page.locator('.release-current .release-version').textContent(), 'v' + version);
+  // 当前本机版本同时展示独立标题和逐条更新内容。
+  const current = page.locator('.release-current');
+  const [currentTitle, ...currentChanges] = catalog.releases[version] || [];
+  assert.ok(currentChanges.length, `${language} 缺少 v${version} 更新日志`);
+  assert.equal(await current.locator('.release-version').textContent(), 'v' + version);
+  assert.equal(await current.locator('h2').textContent(), currentTitle);
+  assert.deepEqual(await current.locator('.release-notes li').allTextContents(), currentChanges);
   const previous = page.locator('.release-entry').nth(1);
   assert.equal(await previous.locator('.release-version').textContent(), previousTag);
   assert.equal(await previous.locator('time').getAttribute('datetime'), previousDate);

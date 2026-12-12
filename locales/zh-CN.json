@@ -885,6 +885,11 @@
     "ui.tokens": "Tokens"
   },
   "releases": {
+    "1.9.6": [
+      "支持 GPT-6.3 Astra",
+      "用量账本按 GPT-6.3 Astra 的官方 API 费率估算参考费用，覆盖标准、长上下文、Fast 和 Batch。",
+      "账号测智优先使用所有勾选账号都支持的 GPT-6.3 Astra，推送期间可回退到共同可用的旧版 Astra。"
+    ],
     "1.9.3": [
       "新增 Codex 重置检测",
       "在通栏日历中查看重置历史并打开 X 原帖。时间、统计和中英公告与 Codex Resets 同步。",

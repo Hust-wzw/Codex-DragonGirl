@@ -521,6 +521,27 @@ test('6.2 Astra 和 Sol 使用官方标准价格与对应的速度倍率', () =>
   }
 });
 
+// 6.3 Astra 只在发布后计价，超过输入门槛时整次请求按长上下文费率计算。
+test('6.3 Astra 按发布日、上下文和实际档位计价', () => {
+  const row = {
+    model: 'gpt-6.3-astra',
+    time: Date.parse('2026-12-11T00:00:00-08:00'),
+    tier: 'default',
+    input_tokens: 100000,
+    cached_input_tokens: 20000,
+    cache_write_input_tokens: 10000,
+    output_tokens: 10000,
+  };
+  assert.equal(estimateCost({ ...row, time: row.time - 1 }), null);
+  assert.equal(estimateCost(row), 1.068);
+  assert.equal(estimateCost({ ...row, input_tokens: 272000 }), 2.444);
+  assert.equal(estimateCost({ ...row, input_tokens: 272001 }), 4.688016);
+  assert.equal(estimateCost({ ...row, tier: 'priority' }), 2.136);
+  assert.equal(estimateCost({ ...row, tier: 'batch' }), 0.534);
+  assert.equal(estimateCost({ ...row, tier: 'ultrafast' }), null);
+  assert.equal(estimateCost({ ...row, tier: 'flex' }), null);
+});
+
 // 亚洲时区与夏令时切换日使用自然日跨度，避免漏记凌晨请求。
 test('日期筛选与跨午夜免打扰', () => {
   assert.equal(dayKey(Date.parse('2026-10-27T16:00:00Z')), '2026-10-28');

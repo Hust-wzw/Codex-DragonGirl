@@ -885,6 +885,11 @@
     "ui.tokens": "Tokens"
   },
   "releases": {
+    "1.9.6": [
+      "支援 GPT-6.3 Astra",
+      "用量帳本依 GPT-6.3 Astra 的官方 API 費率估算參考費用，涵蓋標準、長上下文、Fast 和 Batch。",
+      "帳號測智優先使用所有已選帳號都支援的 GPT-6.3 Astra，分批推出期間可改用共同支援的舊版 Astra。"
+    ],
     "1.9.3": [
       "新增 Codex 重設追蹤",
       "在橫向行事曆查看重設歷史並開啟 X 原文。時間、統計與中英公告和 Codex Resets 同步。",

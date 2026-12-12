@@ -885,6 +885,11 @@
     "ui.tokens": "Tokens"
   },
   "releases": {
+    "1.9.6": [
+      "GPT-6.3 Astra support",
+      "The usage ledger estimates GPT-6.3 Astra API costs using official rates for Standard, long-context, Fast, and Batch requests.",
+      "Account tests prefer GPT-6.3 Astra when all selected accounts have access and fall back to a shared earlier Astra model during rollout."
+    ],
     "1.9.3": [
       "Codex reset tracker",
       "View published reset times, statistics, and announcements from Codex Resets. Open original X posts from the full-width calendar.",
