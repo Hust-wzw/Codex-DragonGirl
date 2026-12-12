@@ -30,6 +30,15 @@ const DASHBOARD_URL = 'dragon://app/src/renderer/dashboard.html';
 // 用量气泡沿用自己的紧凑数字精度，同一进程中的多个角色共用格式器。
 let bubbleTokenLocale, bubbleTokens;
 
+// Windows 缩放时边框和内容分别取整，可能多占 1–4 个逻辑像素。
+// 仅收紧最小尺寸和越界时的目标尺寸，正常居中与用户已有的窗口大小不变。
+function dashboardLimits({ workArea, scaleFactor }) {
+  const reserve = process.platform === 'win32' && scaleFactor > 1 ? 4 : 0;
+  const maxWidth = Math.max(1, workArea.width - reserve);
+  const maxHeight = Math.max(1, workArea.height - reserve);
+  return { maxWidth, maxHeight, minWidth: Math.min(880, maxWidth), minHeight: Math.min(660, maxHeight) };
+}
+
 // 文件写完当前块后才向界面要下一块，提前关闭端口会触发导入回滚。
 async function* audioChunks(port, signal) {
   const messages = on(port, 'message', { close: ['close'], signal });
@@ -174,19 +183,22 @@ export class Dashboard {
     });
   }
   // 工作区缩小或所在显示器断开时，让标题栏和底部操作都留在可访问范围内。
-  fitWindow(window) {
+  fitWindow(window, initialDisplay) {
     if (window.isDestroyed() || window.isMinimized() || window.isMaximized() || window.isFullScreen()) return;
     const bounds = window.getBounds();
-    const area = screen.getDisplayMatching(bounds).workArea;
-    const minWidth = Math.min(880, area.width), minHeight = Math.min(660, area.height);
+    const display = initialDisplay ?? screen.getDisplayMatching(bounds);
+    const area = display.workArea;
+    const { minWidth, minHeight, maxWidth, maxHeight } = dashboardLimits(display);
     const [oldWidth, oldHeight] = window.getMinimumSize();
     if (oldWidth !== minWidth || oldHeight !== minHeight) window.setMinimumSize(minWidth, minHeight);
     // 用户横跨两屏摆放的窗口仍有可见标题栏时，保留其摆放意图。
     const displays = screen.getAllDisplays().filter(({ workArea: a }) => bounds.x < a.x + a.width && bounds.x + bounds.width > a.x
       && bounds.y < a.y + a.height && bounds.y + bounds.height > a.y);
-    if (displays.length > 1 && displays.some(({ workArea: a }) => bounds.y >= a.y && bounds.y + 32 <= a.y + a.height)) return;
-    const width = clamp(bounds.width, minWidth, area.width), height = clamp(bounds.height, minHeight, area.height);
-    const x = clamp(bounds.x, area.x, area.x + area.width - width), y = clamp(bounds.y, area.y, area.y + area.height - height);
+    if (!initialDisplay && displays.length > 1 && displays.some(({ workArea: a }) => bounds.y >= a.y && bounds.y + 32 <= a.y + a.height)) return;
+    const width = bounds.width > area.width ? maxWidth : Math.max(bounds.width, minWidth);
+    const height = bounds.height > area.height ? maxHeight : Math.max(bounds.height, minHeight);
+    const x = bounds.width > area.width ? area.x : clamp(bounds.x, area.x, area.x + area.width - width);
+    const y = bounds.height > area.height ? area.y : clamp(bounds.y, area.y, area.y + area.height - height);
     if (x !== bounds.x || y !== bounds.y || width !== bounds.width || height !== bounds.height)
       window.setBounds({ x, y, width, height });
   }
@@ -201,6 +213,8 @@ export class Dashboard {
 
   // 连续点击托盘时共用一次页面加载；最小化的管理窗口先恢复，再请求键盘焦点。
   async open() {
+    // close 到 closed 之间旧窗口尚未销毁，托盘重开不能再复用它。
+    if (this.closing) await this.closing;
     if (this.stopping) return;
     this.startup?.retain();
     // 新开或切回管理窗口时检查过期的发布信息。
@@ -215,11 +229,12 @@ export class Dashboard {
     }
     const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const area = display.workArea;
+    const { minWidth, minHeight } = dashboardLimits(display);
     const width = Math.min(1160, area.width), height = Math.min(820, area.height);
     const theme = resolveDashboardTheme(this.monitor.settings.dashboardTheme, nativeTheme.shouldUseDarkColors);
     const window = this.window = new BrowserWindow({
       x: area.x + Math.round((area.width - width) / 2), y: area.y + Math.round((area.height - height) / 2),
-      width, height, minWidth: Math.min(880, area.width), minHeight: Math.min(660, area.height),
+      width, height, minWidth, minHeight,
       title: t('ui.gpt-dragongirl-usage-manager'),
       // macOS 保留原生窗口按钮，由管理页面绘制标题栏并使用系统给出的安全区。
       ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden', titleBarOverlay: true } : {}),
@@ -235,6 +250,8 @@ export class Dashboard {
       },
     });
     window.setMenuBarVisibility(false);
+    // 初次创建的边框尺寸可能与请求值不同，在首次显示前校正。
+    if (process.platform === 'win32') this.fitWindow(window, display);
     // 原生隐藏和最小化时立即通知页面，页面可见性可能因系统或调试焦点而延迟变化。
     const publishVisibility = () => {
       const visible = window.isVisible() && !window.isMinimized();
@@ -265,7 +282,20 @@ export class Dashboard {
         window.webContents.send('dg:dashboard-system-theme', nativeTheme.shouldUseDarkColors);
     };
     nativeTheme.on('updated', publishSystemTheme);
+    let finishClose;
+    const releaseClose = () => {
+      finishClose?.();
+      finishClose = null;
+      if (this.window === window) this.closing = null;
+    };
+    window.on('close', event => {
+      if (this.window !== window || this.closing) return;
+      this.closing = new Promise(resolve => { finishClose = resolve; });
+      // 关闭被后续监听器取消时仍可使用原窗口。
+      queueMicrotask(() => { if (event.defaultPrevented) releaseClose(); });
+    });
     window.once('closed', () => {
+      releaseClose();
       screen.removeListener('display-removed', fit);
       screen.removeListener('display-metrics-changed', fit);
       nativeTheme.removeListener('updated', publishSystemTheme);
@@ -276,16 +306,20 @@ export class Dashboard {
         this.resets?.setVisible(false);
       }
     });
+    // 主动关闭会中断导航，loadURL 可能在原生窗口发出 closed 之前就以 ERR_FAILED 结束。
+    const inactive = () => this.closing || this.stopping || this.window !== window || window.isDestroyed();
     this.opening = window.loadURL(DASHBOARD_URL).then(async () => {
-      if (this.stopping || window.isDestroyed()) return;
-      recoverWindowRenderer(window, DASHBOARD_URL, () => this.stopping);
+      if (inactive()) return;
+      recoverWindowRenderer(window, DASHBOARD_URL, inactive);
       window.show();
       // Windows 的 SW_HIDE 启动参数可能覆盖首次 show()，即使 Electron 已发出 show 事件。
-      if (process.platform !== 'win32' || window.isDestroyed() || window.isVisible() || window.isMinimized()) return;
+      if (process.platform !== 'win32' || inactive() || window.isVisible() || window.isMinimized()) return;
       await new Promise(resolve => setImmediate(resolve));
-      if (!this.stopping && !window.isDestroyed() && !window.isVisible() && !window.isMinimized()) window.show();
+      if (!inactive() && !window.isVisible() && !window.isMinimized()) window.show();
     }).catch(error => {
-      if (!window.isDestroyed()) { window.destroy(); throw error; }
+      if (inactive()) return;
+      window.destroy();
+      throw error;
     }).finally(() => {
       if (this.window === window) this.opening = null;
     });
