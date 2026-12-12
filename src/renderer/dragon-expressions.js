@@ -142,6 +142,7 @@ export class DragonFaces {
     const eyeCanvas = this.eyeCanvas ??= new OffscreenCanvas(composite.width, composite.height);
     const eyeContext = this.eyeContext ??= eyeCanvas.getContext('2d');
     eyeContext.clearRect(x, y, faceWidth, faceHeight);
+    // 白衣从当前发型取样绘制表情，其余服饰沿用原有图集。
     if (image.whiteBlinkClean && image.whiteBlinkShape) {
       if (this.whiteEyes?.art !== image) this.whiteEyes = new WhiteExpressionEyes(image);
       if (name === 'heart') blush(eyeContext, amount * (.91 + Math.sin(time / 580) * .09), true);

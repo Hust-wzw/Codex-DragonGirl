@@ -23,7 +23,7 @@ DragonGirl is a desktop companion and a **dashboard for Codex quotas and local u
 - **Desktop companion.** Drag, snap, resize, or flip the character. Transparent areas let clicks pass through. Import a custom character image or tap the built-in companions to interact.
 - **Four companions.** Choose DragonGirl, Maro, Kokkoro, or Kanna. Start in **Companion Setup**, choose **Switch companion** from the context menu or tray, or select a built-in companion in **System Settings**. DragonGirl's hair ornament opens the same menu. The app remembers your choice through upgrades.
 - **Appearance and outfits.** DragonGirl's six hairstyles work with the GPT white outfit, Halloween and Christmas costumes, Year of the Sheep outfits, and the Plump Fish costume. Hairstyles, outfits, and eye colors save independently and sync to the desktop. The fish hood and the two sheep hats show both horns. The Pine Green Plaid and Midnight Duffle hoods tuck them in. Kokkoro's original accessories can be expanded in Companion Setup.
-- **White outfit art styles.** In the manager, open **Companion Setup**, choose the built-in DragonGirl, and select **Outfit → GPT white outfit**. The **White outfit art style** selector appears for this outfit and works with all six hairstyles. The styles shown below, left to right across each row, are Original (default), Colored pencil, Layered cardstock, Fluffy wool felt, Fine-knit appliqué, and Cloisonné enamel.
+- In **Companion Setup**, choose DragonGirl and select **Outfit → GPT white outfit** to reveal the **Art style** selector. All six hairstyles are supported. Switching back to this outfit restores your last style. The styles shown below, left to right across each row, are Original (default), Colored pencil, Layered cardstock, Fluffy wool felt, Fine-knit appliqué, and Cloisonné enamel.
 
   ![DragonGirl with loose hair in all six white outfit art styles](assets/readme/white-outfit-art-styles.webp)
 
@@ -66,11 +66,11 @@ Run one of these from the download directory. Substitute the version you downloa
 
 ```sh
 # Ubuntu / Debian
-sudo apt install ./Codex-DragonGirl-1.9.5-Linux-x64.deb
+sudo apt install ./Codex-DragonGirl-1.9.7-Linux-x64.deb
 
 # Portable AppImage
-chmod +x ./Codex-DragonGirl-1.9.5-Linux-x64.AppImage
-./Codex-DragonGirl-1.9.5-Linux-x64.AppImage
+chmod +x ./Codex-DragonGirl-1.9.7-Linux-x64.AppImage
+./Codex-DragonGirl-1.9.7-Linux-x64.AppImage
 ```
 
 Linux supports standalone desktop mode, character interactions, quota bubbles, local usage, and task alerts. Quota checks use an installed Codex CLI that is already signed in. On Wayland, run the app through XWayland. Window following is available on Windows and macOS. Tray availability depends on your desktop environment, and launching the app again opens the existing manager.
@@ -204,6 +204,8 @@ For a release, synchronize the app and lockfile with `npm version <version> --no
 Attach only the six installable packages, including portable builds, from the **Release** workflow artifact to the draft GitHub Release. The workflow verifies each package’s version, size, and SHA-256 digest. After upload, confirm that GitHub’s SHA-256 digest matches the local digest for each file before publishing with the `v<version>` tag. Keep checksum files such as `SHA256SUMS.txt`, build manifests, build reports, and verification reports locally or in the platform workflow artifacts.
 
 ## Assets and credits
+
+Thanks to [Hust-wzw](https://github.com/Hust-wzw) for the five new art styles, idle action cycle, and fixes for eye animations and stalls when switching windows in [PR #33](https://github.com/InhamiRei/Codex-DragonGirl/pull/33).
 
 The original sounds come from [DeepSeek Balance Whale Widget](https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget) at commit `5247dd6813d6e4430728f39ccc63d43cda046022`. The app includes nine sounds for offline playback.
 

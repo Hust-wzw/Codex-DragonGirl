@@ -1,7 +1,10 @@
 import { WHITE_EYE_SHAPES } from './white-eye-shapes.js';
 
+// 采样范围限定在图层内。
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+// 按相邻像素的距离插值。
 const mix = (a, b, t) => a + (b - a) * t;
+// 对单个通道做双线性取样。
 export function pixel(data, x, y, width, height, c) {
   x = clamp(x, 0, width - 1);
   y = clamp(y, 0, height - 1);
@@ -10,12 +13,12 @@ export function pixel(data, x, y, width, height, c) {
   return mix(mix(data[offset], data[offset + 4], x - ix),
     mix(data[below], data[below + 4], x - ix), y - iy);
 }
-// Map the original artwork measurements to this presentation size. Every point
-// is a column of the actual silhouette, including taper at the eyelash tips.
+// 把原画睫毛轮廓和两端尖角映射到当前眼区。
 function contour(points, eye, width, height) {
   const sx = width / eye.width, sy = height / eye.height;
   return points.map(([x, ...ys]) => [(x - eye.x) * sx - .5, ...ys.map(y => (y - eye.y) * sy - .5)]);
 }
+// 在轮廓中二分查找横坐标并插值。
 function at(points, x) {
   if (x <= points[0][0]) return points[0];
   let a = 0, b = points.length - 1;
@@ -28,16 +31,17 @@ function at(points, x) {
   const f = (x - points[a][0]) / (points[b][0] - points[a][0]);
   return points[a].map((v, i) => mix(v, points[b][i], f));
 }
+// 按到轮廓最近边缘的距离羽化。
 function cover(x, y, x0, x1, top, bottom, feather) {
   return clamp(.5 + Math.min(x - x0, x1 - x, y - top, bottom - y) / feather, 0, 1);
 }
 
-// Retain the taper at both ends of a lash when the portrait is displayed small.
-// Cap at the actual source density so zooming never synthesizes artwork detail.
+// 缩小时保留睫毛细节，放大时以原画分辨率为上限。
 export function whiteEyeResolution(displayWidth, artworkWidth) {
   return Math.min(1, Math.max(.34, 2 * displayWidth * window.devicePixelRatio / artworkWidth));
 }
 
+// 优先使用独立轮廓，其余画风按前发选用共用轮廓。
 export async function loadWhiteEyeShape(style, hair) {
   const shapes = WHITE_EYE_SHAPES[style] ?? (await import('./white-legacy-eye-shapes.js')).LEGACY_WHITE_EYE_SHAPES[style];
   const eyes = shapes?.[hair] ?? shapes?.[hair === 'straight-bangs' ? 'bangs' : 'loose'];
@@ -47,8 +51,10 @@ export async function loadWhiteEyeShape(style, hair) {
   return eyes;
 }
 
+// 预取睁眼、闭眼和眼部底图，供每帧复用。
 export function prepareWhiteBlink(image, eye, context, open, prayer = false) {
   const { width, height } = context.canvas;
+  // 只读取当前眼睛对应的区域。
   function readLayer(layer) {
     context.clearRect(0, 0, width, height);
     context.drawImage(layer, eye.x, eye.y, eye.width, eye.height, 0, 0, width, height);
@@ -61,15 +67,13 @@ export function prepareWhiteBlink(image, eye, context, open, prayer = false) {
   return { morph, frame: context.createImageData(width, height), gaze: open.slice() };
 }
 
-// Compose the face at the artwork's resolution. Scaling independent canvas
-// layers in CSS can skip whole rows of the thin lashes and chin at pet size.
+// 先按原画尺寸合成，避免各图层分别缩放时丢失睫毛和下巴细线。
 export function createPrayerPortrait(image, canvas, eyes) {
   const { width, height } = canvas;
   const surface = new OffscreenCanvas(image.width, image.height);
   const layer = surface.getContext('2d', { willReadFrequently: true });
   const display = canvas.getContext('2d', { willReadFrequently: true });
-  // Each 2:1 pass averages four neighbouring samples. This keeps thin lines
-  // sharp without missing pixels when the pet is much smaller than its art.
+  // 每轮缩小一半，让细线在小尺寸下仍保持连续。
   const passes = [display];
   for (let factor = 2; width * factor <= image.width; factor *= 2) {
     const target = new OffscreenCanvas(width * factor, height * factor);
@@ -80,6 +84,7 @@ export function createPrayerPortrait(image, canvas, eyes) {
     context.imageSmoothingQuality = passes.length === 1 ? 'high' : 'low';
   }
   let drawBlink;
+  // 完全闭眼时直接使用闭眼图，过渡中才计算眼睑。
   return fraction => {
     layer.clearRect(0, 0, surface.width, surface.height);
     if (fraction >= 1) layer.drawImage(image.whiteBlink, 0, 0);
@@ -98,7 +103,7 @@ export function createPrayerPortrait(image, canvas, eyes) {
   };
 }
 
-// Only the two eye patches change while the lids are moving.
+// 闭眼过程中只更新两块眼区。
 export function createPrayerBlink(image, eyes, scale) {
   const patches = eyes.map(eye => {
     const canvas = new OffscreenCanvas(Math.ceil(eye.width * scale), Math.ceil(eye.height * scale));
@@ -109,6 +114,7 @@ export function createPrayerBlink(image, eyes, scale) {
     const { morph, frame } = prepareWhiteBlink(image, eye, ctx, open, true);
     return { eye, ctx, morph, frame };
   });
+  // 按闭合进度将两只眼睛合成到原位置。
   return function paint(context, fraction) {
     for (const { eye, ctx, morph, frame } of patches) {
       morph.paint(frame.data, fraction);
@@ -119,8 +125,9 @@ export function createPrayerBlink(image, eyes, scale) {
   };
 }
 
+// 预计算睁眼与闭眼的边界，选择自然眨眼或祈祷过渡。
 export function createWhiteBlink(open, patch, width, height, eye, {style, hair, shape, cleanPatch, prayer = false}) {
-  // Artwork baking for the original knit/enamel packs also uses this morph.
+  // 兼容针织与珐琅原始素材制作时直接指定画风和发型的调用。
   shape ??= WHITE_EYE_SHAPES[style][hair === 'straight-bangs' ? 'bangs' : 'loose'][eye.fixedFaceEdge ? 0 : 1];
   const opened = contour(shape.open, eye, width, height);
   const shut = contour(shape.closed, eye, width, height);
@@ -143,12 +150,11 @@ export function createWhiteBlink(open, patch, width, height, eye, {style, hair, 
   const edge = Math.max(.85, sy * 2.2), collar = Math.max(1.75, sy * 7);
   if (prayer) return createPrayerMorph({ open, closed, clean, patch, width, height, opened, shut, first, last, edge });
   return {
+    // 沿上下眼睑插值，保留实际视线与瞳色。
     paint(output, t, gaze = open, preserveOutside = false, dx = 0, dy = 0, eyeTexture = open) {
       if (!preserveOutside) output.set(gaze);
       const x0 = mix(o0, c0, t) + dx, x1 = mix(o1, c1, t) + dx;
-      // At each end, the photographed/drawn artwork is the reference. Fade the
-      // subpixel resampling in over the first few percent of travel, and back
-      // out near closure. This also keeps highlights steady at neutral gaze.
+      // 两端使用原画，中段才渐入重采样，避免高光抖动。
       const fromOpen = clamp(t / .10, 0, 1), intoClosed = clamp((t - .91) / .09, 0, 1);
       for (let x = 0; x < width; x++) {
         if (last[x] < first[x]) continue;
@@ -165,8 +171,7 @@ export function createWhiteBlink(open, patch, width, height, eye, {style, hair, 
             for (let c = 0; c < 4; c++) output[i + c] = endpoint[i + c];
             continue;
           }
-          // The foreground hair and skin never move. Remove the old eye, then
-          // lay the changing eye silhouette on this stationary textured face.
+          // 用固定面部底图清除旧眼形，再绘制新轮廓，避免刘海随眼睛移动。
           const oldEye = cover(x - dx, y - dy, o0 - collar, o1 + collar, oldTop - collar, oldBottom + collar, edge);
           const background = Math.max(oldEye, t);
           const visible = cover(x, y, x0, x1, top, bottom, edge);
@@ -191,12 +196,12 @@ export function createWhiteBlink(open, patch, width, height, eye, {style, hair, 
   };
 }
 
-// A forelock or its shadow can join the open lash for a few columns. Estimate
-// the moving edge from local slopes on both sides, keeping the measured tips.
+// 用两侧斜率排除刘海投影造成的轮廓凸起，保留睫毛尖端。
 function movingLash(columns) {
   return columns.map((point, index) => {
     const radius = Math.min(6, index, columns.length - 1 - index);
     if (radius < 2) return point;
+    // 取邻近列估算值的中位数，抵消局部阴影干扰。
     const smooth = axis => {
       const estimates = [point[axis]];
       for (let offset = 1; offset <= radius; offset++) {
@@ -213,6 +218,7 @@ function movingLash(columns) {
 // 祈祷的慢闭眼保留虹膜的纹理坐标。移动的是睫毛和虹膜下缘，
 // 遮挡区域露出当前发型的脸部底图，避免将浅色皮肤边带着一起移动。
 function createPrayerMorph({ open, closed, clean, patch, width, height, opened, shut, first, last, edge }) {
+  // 用睫毛与皮肤的亮度差提取描边。
   function inkLayer(art) {
     const ink = new Uint8ClampedArray(art.length);
     for (let i = 0; i < art.length; i += 4) {
@@ -231,8 +237,10 @@ function createPrayerMorph({ open, closed, clean, patch, width, height, opened, 
   const irisRight = irisColumns.at(-1)?.[0] ?? opened.at(-1)[0];
   const o0 = opened[0][0], o1 = opened.at(-1)[0];
   const c0 = shut[0][0], c1 = shut.at(-1)[0];
+  // 平滑过渡睫毛边缘的透明度。
   const smooth = n => { const s = clamp(n, 0, 1); return s * s * (3 - 2 * s); };
   return {
+    // 闭眼时只遮挡虹膜，保留仍可见部分的纹理。
     paint(output, fraction) {
       const t = clamp(fraction, 0, 1);
       const x0 = mix(o0, c0, t), x1 = mix(o1, c1, t);
@@ -248,8 +256,7 @@ function createPrayerMorph({ open, closed, clean, patch, width, height, opened, 
         const [, , originalLid, originalBottom] = at(opened, x);
         const inset = Math.min((ob - ot) * .22, 2.3 * edge);
         const top = mix(ot, ct, t), lid = mix(ob, cb, t);
-        // Taper the exposed iris into the ends of the lid. A vertical cut
-        // would leave a dark step where the moving lash becomes shorter.
+        // 虹膜露出的区域在眼角渐窄，避免出现深色台阶。
         const side = clamp(Math.min(x - left, right - x) / roundness, 0, 1);
         const taper = Math.sqrt(side * (2 - side));
         const bottom = Math.min(originalBottom, mix(lid, mix(originalBottom, cb, t), taper));
@@ -258,8 +265,7 @@ function createPrayerMorph({ open, closed, clean, patch, width, height, opened, 
         for (let y = first[x]; y <= last[x]; y++) {
           const i = 4 * (y * width + x);
           if (!patch[i + 3]) continue;
-          // The outer lash tails have no iris below them, even while the
-          // moving lid is passing through the corresponding source column.
+          // 睫毛末端下方没有虹膜，经过相应像素列时保持底色。
           const iris = visibleIris ? irisVisibility * cover(x, y, left, right, irisTop, bottom, edge) : 0;
           const lash = cover(x, y, x0, x1, top, lid, edge);
           const v = clamp((y - top) / Math.max(.01, lid - top), 0, 1);

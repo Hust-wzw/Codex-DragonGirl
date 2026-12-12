@@ -1,4 +1,4 @@
-// The fitted lash and iris bounds are traced on the current hairstyle, in portrait pixels.
+// 从当前发型的眼睑轮廓插值得到虹膜与睫毛边界。
 function openAt(points, x) {
   let lo = 0, hi = points.length - 1;
   while (hi - lo > 1) {
@@ -11,13 +11,12 @@ function openAt(points, x) {
   return a.slice(1).map((v, k) => v + (b[k + 1] - v) * t);
 }
 
-// Droop the outer corner slightly and gather the lower lid. Both passes use the
-// same continuous geometry, so the water stays attached to the moving iris.
+// 眼角下垂时同步抬起下眼睑，使泪水跟随眼形。
 function lidPose(points, x, index) {
   const [top, lash, bottom] = openAt(points, x);
   const extent = points.at(-1)[0] - points[0][0];
   const u = (x - points[0][0]) / extent;
-  // The lash tips overlap the fringe. Anchor them; the middle can bend freely.
+  // 固定与刘海重叠的睫毛两端，仅让中段弯曲。
   const taper = Math.sin(Math.PI * Math.max(0, Math.min(1, u))) ** 1.35;
   const upperShift = taper * (30 * (index === 0 ? 1 - u : u) - 7);
   const inside = Math.max(0, Math.min(1, (bottom - lash) / 46));
@@ -25,12 +24,14 @@ function lidPose(points, x, index) {
   return { top, lash, bottom, upperShift, lowerShift };
 }
 
-// The original tear track grazes the longer temples. Bring it inside the cheek.
+// 把泪珠落点移向脸颊内侧，避开长鬓角。
 export function whiteTearX(eye) {
   return eye.iris.cx + eye.iris.rx * .60;
 }
 
+// 白衣含泪表情共用当前发型的眼形和纹理。
 export class WhiteSadPose {
+  // 按显示比例预计算眼区各列的位移与泪池深度。
   constructor(context, portrait, eye, index) {
     this.eye = eye;
     this.index = index;
@@ -43,6 +44,7 @@ export class WhiteSadPose {
       const ax = eye.x + (x + .5) / sx;
       if (ax < points[0][0] || ax > points.at(-1)[0]) continue;
       const { top, lash, bottom, upperShift, lowerShift } = lidPose(points, ax, index);
+      // 将原画高度转换为局部画布行坐标。
       const row = y => (y - eye.y) * sy - .5;
       this.columns.push({ x, top: row(top), lash: row(lash), bottom: row(bottom),
         start: Math.max(0, row(top - 17)), end: Math.min(height - 1, row(bottom + 20)),
@@ -57,8 +59,7 @@ export class WhiteSadPose {
     });
   }
 
-  // Resample one continuous view of the current portrait. The guard rows and
-  // both lash tips stay fixed; no pixel from a different face is mixed in.
+  // 保持边缘与眼角不动，仅在当前立绘中重采样。
   deform(original, output, amount) {
     if (!amount) return;
     const { width } = this;
@@ -80,9 +81,12 @@ export class WhiteSadPose {
     }
   }
 
+  // 沿变化的下眼睑绘制泪池和水面反光。
   paintWater(ctx, amount, elapsed) {
     const points = this.water;
+    // 下沿跟随眼睑移动。
     const edge = p => p.y + p.lowerShift * amount;
+    // 水面按蓄泪深度轻微起伏。
     const surface = p => edge(p) - p.depth * amount * (.94 + .06 * Math.sin(elapsed / 315 + 8 * p.phase));
     const rim = new Path2D();
     rim.moveTo(points[0].x, surface(points[0]));

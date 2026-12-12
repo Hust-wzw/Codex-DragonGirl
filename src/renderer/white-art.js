@@ -1,13 +1,16 @@
 import { EYE_ARTWORK } from '../shared/gaze.js';
 import { DRAGON_HAIRSTYLES } from '../shared/dragon-gear.js';
+import { whiteEyelidBase } from '../shared/white-art-style.js';
 import { loadWhiteEyeShape } from './white-blink.js';
 
+// 每张立绘关联的动作素材可随画布一起释放。
 const root = new URL('../../assets/characters/white-art/', import.meta.url);
 const stylePacks = new Map();
 const actionsByPlate = new WeakMap();
 let irisMasks;
 let preparingMask;
 
+// 检查解码尺寸，避免图层与标定坐标错位。
 async function decode(url, width, height) {
   const image = new Image();
   image.src = url;
@@ -17,6 +20,7 @@ async function decode(url, width, height) {
   return image;
 }
 
+// 平滑处理虹膜蒙版边缘，避免留下色环。
 function smooth(value) {
   const t = Math.max(0, Math.min(1, value));
   return t * t * (3 - 2 * t);
@@ -47,6 +51,7 @@ function prepareMask() {
   return preparingMask;
 }
 
+// 按原有明暗改变虹膜颜色，保留材质纹理和高光。
 export function tintWhiteArtEyes(ctx, tone) {
   if (tone === null || !irisMasks) return;
   const target = [1, 3, 5].map(offset => Number.parseInt(tone.slice(offset, offset + 2), 16));
@@ -65,22 +70,25 @@ export function tintWhiteArtEyes(ctx, tone) {
   }
 }
 
+// 针织和珐琅为六款发型分别提供动作切片。
 function hasPerHairActions(style) {
   return style === 'knit' || style === 'enamel';
 }
 
+// 修复齐刘海在动作图层上露出的发丝。
 function correctForelock(image, correction) {
   const canvas = document.createElement('canvas');
   canvas.width = image.naturalWidth ?? image.width;
   canvas.height = image.naturalHeight ?? image.height;
   const context = canvas.getContext('2d');
   context.drawImage(image, 0, 0);
-  // Preserve the alpha footprint of a transparent eyelid or expression layer.
+  // 仅覆盖已有像素，保留透明轮廓。
   context.globalCompositeOperation = 'source-atop';
   context.drawImage(correction, 0, 0);
   return canvas;
 }
 
+// 按图集的行和左右眼偏移逐块修复发际线。
 function correctExpressionAtlas(image, correction) {
   const canvas = new OffscreenCanvas(image.naturalWidth, image.naturalHeight);
   const context = canvas.getContext('2d');
@@ -96,15 +104,19 @@ function correctExpressionAtlas(image, correction) {
   return canvas;
 }
 
+// 只有字节完全相同的闭眼图与底图共用文件，轮廓坐标仍按实际发型读取。
 export async function loadWhiteEyelids(style, hair) {
   const { width, height } = EYE_ARTWORK;
-  const url = suffix => new URL(`${style}/${hair}-${suffix}.webp`, root);
+  const base = whiteEyelidBase(style, hair);
+  // 同一发型的闭眼图与底图始终成对加载。
+  const url = suffix => new URL(`${style}/${base}-${suffix}.webp`, root);
   const [whiteBlink, whiteBlinkClean, whiteBlinkShape] = await Promise.all([
     decode(url('blink'), width, height), decode(url('clean'), width, height), loadWhiteEyeShape(style, hair),
   ]);
   return { whiteBlink, whiteBlinkClean, whiteBlinkShape };
 }
 
+// 并行准备立绘、动作、眼睑和瞳色蒙版。
 export async function loadWhitePlate(style, hair) {
   const { width, height } = EYE_ARTWORK;
   const needsForelock = hair === 'straight-bangs' && ['pencil', 'papercut', 'wool'].includes(style);
@@ -113,7 +125,7 @@ export async function loadWhitePlate(style, hair) {
     loadWhiteEyelids(style, hair), needsForelock ? decode(new URL(`${style}/${hair}-forelock.webp`, root), width, height) : null,
     prepareMask(),
   ]);
-  // Native eyes and ear motion sample this canvas and check the original asset identity in the layout.
+  // 视线与动耳逻辑从这张画布取样，布局沿用原发型标识。
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -123,7 +135,7 @@ export async function loadWhitePlate(style, hair) {
   canvas.dataset.whiteArtStyle = style;
   Object.assign(canvas, eyelids);
   if (hasPerHairActions(style)) {
-    // These styles supply only the sad eye changes so each hairstyle keeps its own fringe.
+    // 只叠加含泪眼部差异，保留当前发型的刘海。
     const sad = document.createElement('canvas');
     sad.width = width;
     sad.height = height;
@@ -147,11 +159,12 @@ export async function loadWhitePlate(style, hair) {
   return canvas;
 }
 
-// Both the dashboard and the companion only commit a material with a complete set of motion artwork.
+// 按立绘查找对应动作，避免切换时混用不同画风。
 export function whiteActionsForPlate(canvas) {
   return actionsByPlate.get(canvas);
 }
 
+// 共享同一画风的解码任务，失败后允许重试。
 function loadWhiteActions(style) {
   if (stylePacks.has(style)) return stylePacks.get(style);
   const perHair = hasPerHairActions(style);
@@ -167,7 +180,7 @@ function loadWhiteActions(style) {
     if (stylePacks.get(style) === pack) stylePacks.delete(style);
     throw error;
   });
-  // Plates retain their own decoded actions. Only the most recent additional lookup stays cached.
+  // 立绘各自持有动作引用，额外缓存只保留最近一套。
   stylePacks.clear();
   stylePacks.set(style, pack);
   return pack;

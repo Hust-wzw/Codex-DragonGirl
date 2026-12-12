@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { SettingsStore, normalizeSettings } from '../src/core/settings.js';
 import { DRAGON_HAIRSTYLES, DRAGON_OUTFITS } from '../src/shared/dragon-gear.js';
-import { WHITE_ART_STYLES, whiteArtStyleFor } from '../src/shared/white-art-style.js';
+import { WHITE_ART_STYLES, whiteArtStyleFor, whiteEyelidBase } from '../src/shared/white-art-style.js';
 import { loadWhiteEyeShape } from '../src/renderer/white-blink.js';
 
 test('白衣画风兼容旧设置，换衣保留选择，重启保留发型和瞳色', async (t) => {
@@ -55,8 +55,12 @@ test('各画风包含每款发型的眼区、对应的双眼轮廓和实际使�
   for (const style of WHITE_ART_STYLES) {
     for (const { id: hair } of DRAGON_HAIRSTYLES) {
       if (style !== 'original') await verifyLayer(style, hair, 1330, 1182);
-      await verifyLayer(style, hair + '-blink', 1330, 1182);
-      await verifyLayer(style, hair + '-clean', 1330, 1182);
+      // 五款前发相同的发型只共享四种材质的图层，保留其余独立眼睑。
+      const base = whiteEyelidBase(style, hair);
+      const independent = hair === 'straight-bangs' || style === 'knit' || style === 'enamel';
+      assert.equal(base, independent ? hair : 'loose');
+      await verifyLayer(style, base + '-blink', 1330, 1182);
+      await verifyLayer(style, base + '-clean', 1330, 1182);
       const eyes = await loadWhiteEyeShape(style, hair);
       assert.equal(eyes.length, 2);
       for (const { open, closed } of eyes) {

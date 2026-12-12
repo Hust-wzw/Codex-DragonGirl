@@ -371,7 +371,7 @@ function displayPortrait({ raw, dressed, actions }, model, { key, outfit, kanna,
   if (outfit) {
     const material = raw.dataset.whiteArtStyle || 'original';
     image.dataset.whiteArtStyle = material;
-    // Actions and the plate change in the same guarded commit, even if several assets decoded out of order.
+    // 画风乱序解码时，动作素材与最终立绘同时替换。
     if (material !== activeDragonStyle) selectDragonActions(actions, material);
     else if (actions.sad !== eyes.sadOriginal) {
       selectSadArtwork(actions.sad);
@@ -400,12 +400,14 @@ function displayPortrait({ raw, dressed, actions }, model, { key, outfit, kanna,
   if (prayerProgress !== null) paintPrayer(prayerProgress);
 }
 
+// 换掉含泪素材时让旧瞳色缓存失效。
 function selectSadArtwork(sad) {
   eyes.sadOriginal = sad;
   eyes.sadTone = undefined;
   eyes.sadArtwork = undefined;
 }
 
+// 切换画风时同步替换眼睛、双手和蛋包饭素材，并重置画布。
 function selectDragonActions(assets, material) {
   expressionRequest++;
   stopPrayer();
@@ -637,6 +639,7 @@ function canPreviewDragonFace() {
     && layout.appearance?.settings?.expressionsEnabled !== false;
 }
 
+// 仅在白衣可见、动画开启且没有用户操作时启用循环。
 function idleCycleEnabled() {
   const settings = layout?.appearance?.settings;
   return canPreviewDragonFace() && settings?.idleActionCycle === true
@@ -645,6 +648,7 @@ function idleCycleEnabled() {
     && dragonOutfit(settings.dragonOutfitId).id === 'white';
 }
 
+// 取消待机等待或动作，保留下一项的序号。
 function interruptIdleAction() {
   clearTimeout(idlePauseTimer);
   idlePauseTimer = 0;
@@ -661,11 +665,13 @@ function interruptIdleAction() {
   }
 }
 
+// 等换装和主动动作都结束后，待机循环才可接手。
 function canStartIdleAction() {
   return idleCycleEnabled() && !assetLoading && preparingFace === null && prayerProgress === null
     && eyes.blinkStarted === null && eyes.expressionStarted === null && dragonMotion.pokeStarted === null;
 }
 
+// 自然眨眼完成后计数，等待期间有交互则放弃本轮。
 function onIdleBlink() {
   if (!canStartIdleAction()) {
     interruptIdleAction();

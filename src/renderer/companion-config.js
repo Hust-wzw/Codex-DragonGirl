@@ -94,6 +94,7 @@ export class CompanionConfigView {
     this.saveGear = saveGear;
     this.toast = toast;
     this.chooser = root.querySelector('#companion-chooser');
+    // 画风选择器沿用现有装备的保存流程。
     this.whiteStyle = root.querySelector('#dragon-white-art-style');
     this.whiteStyleRow = root.querySelector('.dragon-white-style');
     for (const id of WHITE_ART_STYLES) {
@@ -363,6 +364,7 @@ export class CompanionConfigView {
   update(settings) {
     this.settings = settings;
     const character = characterById(settings.characterId);
+    // 切换角色、衣服或自定义图片时同步更新画风入口。
     this.whiteStyleRow.toggleAttribute('hidden', character.id !== 'dragon' || Boolean(settings.characterAsset)
       || dragonOutfit(settings.dragonOutfitId).id !== 'white');
     if (this.character !== character) this.renderCharacter(character);

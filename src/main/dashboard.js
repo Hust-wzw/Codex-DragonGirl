@@ -443,6 +443,7 @@ export class Dashboard {
 
   // 只允许装备清单中的选项；固定部件无需写入设置。
   async selectDragonGear({ slotId, itemId, color } = {}) {
+    // 仅接受内置龙娘穿白衣时的画风请求，拒绝切换角色后迟到的操作。
     if (slotId === 'white-art') {
       if (!WHITE_ART_STYLES.includes(itemId)) throw new Error(t('dashboard.dragongirl-accessory-not-found'));
       const settings = await this.monitor.saveSettings((current) => {

@@ -15,11 +15,13 @@ const skin = [238, 225, 211, 255], lash = [51, 36, 66, 255];
 const width = 40, height = 64;
 const eye = { x: 0, y: 0, width, height, iris: { cx: 20, rx: 11 } };
 const shape = { open: [[5, 14, 19, 52], [35, 14, 19, 52]], closed: [[5, 31, 36], [35, 31, 36]] };
+// 每行使用不同颜色，便于检测虹膜是否被压缩。
 function iris(y) { return [90 + y, 60, 150 + y, 255]; }
 const open = pixels(width, height, (x, y) =>
   x < 5 || x >= 35 || y < 14 || y >= 52 ? skin : y < 19 ? lash : iris(y));
 const closed = pixels(width, height, (x, y) => x >= 5 && x < 35 && y >= 31 && y < 36 ? lash : skin);
 const clean = pixels(width, height, () => skin);
+// 读取单个像素的颜色及透明度。
 function pixelAt(frame, x, y) {
   const i = 4 * (y * width + x);
   return [...frame.subarray(i, i + 4)];

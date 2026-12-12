@@ -1,7 +1,7 @@
 {
   "name": "English",
   "messages": {
-    "white-art.label": "White outfit art style",
+    "white-art.label": "Art style",
     "white-art.original": "Original",
     "white-art.pencil": "Colored pencil",
     "white-art.papercut": "Layered cardstock",
@@ -894,10 +894,22 @@
     "ui.tokens": "Tokens"
   },
   "releases": {
+    "1.9.7": [
+      "Five new art styles and an idle action cycle",
+      "Choose the GPT white outfit in Companion Setup to try Colored pencil, Layered cardstock, Fluffy wool felt, Fine-knit appliqué, and Cloisonné enamel. All six hairstyles work with each style. Original remains the default.",
+      "Turn on Cycle idle actions in System Settings → Appearance. After every three natural blinks, DragonGirl pauses for 0.9 seconds before the next action. Click to interrupt. The setting is off by default.",
+      "Smoother eye movements reduce ghosting and jagged edges in Cry, Pray, Heart eyes, Stunned, Dizzy, and Omurice. Switching windows no longer leaves the companion stuck mid-blink or mid-drag.",
+      "Thanks to Hust-wzw for the artwork, idle cycle, and animation fixes (PR #33)."
+    ],
     "1.9.6": [
       "GPT-6.3 Astra support",
       "The usage ledger estimates GPT-6.3 Astra API costs using official rates for Standard, long-context, Fast, and Batch requests.",
       "Account tests prefer GPT-6.3 Astra when all selected accounts have access and fall back to a shared earlier Astra model during rollout."
+    ],
+    "1.9.5": [
+      "Windows cursor lag fix",
+      "Fixed a Windows issue that could slow down the cursor when DragonGirl was busy. Thanks to 1312255201 (PR #32).",
+      "The sidebar highlights the selected item with a background and bold text. The colored stripe has been removed."
     ],
     "1.9.3": [
       "Codex reset tracker",

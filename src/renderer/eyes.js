@@ -394,6 +394,7 @@ export class EyeTracker {
         }
         output.data[index + 3] = 255;
       }
+      // 先完成视线偏移，再沿当前睫毛轮廓合成闭眼帧。
       if (fittedBlink) {
         const { morph, frame, gaze } = fittedBlink;
         gaze.set(source);

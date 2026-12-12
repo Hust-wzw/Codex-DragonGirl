@@ -1,6 +1,4 @@
-// Boundaries measured in the native 1330 × 1182 white portrait.
-// Each open column stores x, upper lash top/bottom, and the full eye bottom.
-// Closed columns store x and both sides of the single sewn or enamelled lash.
+// 按 1330 × 1182 原画标定。睁眼各列记录横坐标、睫毛上下缘和眼底，闭眼各列只记录横坐标及睫毛上下缘。
 export const WHITE_EYE_SHAPES = {
   knit: {
     loose: [

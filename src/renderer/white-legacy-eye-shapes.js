@@ -1,4 +1,4 @@
-// Traced upper eyelid, lower iris edge and painted closed eyelash in source coordinates.
+// 原版、彩铅、卡纸和羊毛毡按原画坐标标定上眼睑、虹膜下缘及闭眼睫毛。
 export const LEGACY_WHITE_EYE_SHAPES = {
   original: {
     loose: [

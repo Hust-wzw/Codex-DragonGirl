@@ -3,12 +3,14 @@ const STALL_MS = 360;
 const pending = new Map();
 let watchdog = null;
 
+// 根据最早到期的帧安排一次检查。
 function armWatchdog() {
   if (watchdog !== null || !pending.size) return;
   const oldest = pending.values().next().value;
   watchdog = setTimeout(checkFrames, Math.max(1, Math.ceil(oldest.due - performance.now())));
 }
 
+// 只恢复到期的帧，新提交的任务留到下一轮。
 function checkFrames() {
   watchdog = null;
   const now = performance.now();
@@ -26,6 +28,7 @@ function checkFrames() {
   }
 }
 
+// 登记回调和截止时间，过滤已过时的绘制请求。
 export function requestMotionFrame(paint) {
   const frame = { paint, due: performance.now() + STALL_MS };
   const id = requestAnimationFrame(time => {
@@ -39,6 +42,7 @@ export function requestMotionFrame(paint) {
   return id;
 }
 
+// 取消帧时同时解除超时保护。
 export function cancelMotionFrame(id) {
   if (!pending.delete(id)) return;
   cancelAnimationFrame(id);

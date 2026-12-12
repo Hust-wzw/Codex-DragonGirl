@@ -2,29 +2,32 @@ import { EYE_ARTWORK } from '../shared/gaze.js';
 import { createPrayerBlink, pixel, whiteEyeResolution } from './white-blink.js';
 
 const TAU = 2 * Math.PI;
+// 按进度在两个坐标间插值。
 const mix = (a, b, t) => a + (b - a) * t;
+// 将采样值限定在有效区间。
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+// 使眼形切换时平滑起停。
 const ease = t => t * t * (3 - 2 * t);
 const area = 224;
 const middle = area / 2;
 
+// 创建便于频繁取色的离屏画布。
 function surface(width, height) {
   return new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
 }
 
+// 仅读取所需的局部像素。
 function readCrop(image, x, y, w, h) {
   const ctx = surface(w, h);
   ctx.drawImage(image, x, y, w, h, 0, 0, w, h);
   return ctx.getImageData(0, 0, w, h);
 }
 
-// The plate's alpha already follows the hairstyle, including the shadows on
-// both sides of the iris. Clipping it to the open eye leaves a circular seam.
+// 按底图透明度覆盖虹膜两侧的投影，避免留下圆形接缝。
 function cleanEye(art, rect) {
   const ctx = surface(rect.width, rect.height);
   ctx.drawImage(art.whiteBlinkClean, rect.x, rect.y, rect.width, rect.height, 0, 0, rect.width, rect.height);
-  // Preserve the original pink stitching where the feathered edge reaches
-  // the cheek. Restrict colour sampling to below the iris for tinted eyes.
+  // 只在虹膜下方保护粉色腮红针脚，避免自选瞳色干扰。
   const y = rect.iris.cy + rect.iris.ry - rect.y;
   const cheek = readCrop(art, rect.x, rect.y + y, rect.width, rect.height - y).data;
   const strip = ctx.getImageData(0, y, rect.width, rect.height - y);
@@ -39,8 +42,7 @@ function cleanEye(art, rect) {
   return ctx.canvas;
 }
 
-// Unwrap an actual strip of this hairstyle's closed lash. Along each curved
-// stroke, fibres run lengthwise and its upper/lower rim remains visible.
+// 沿当前发型的闭眼睫毛提取一条保留纤维方向的纹理。
 function eyelashBrush(image, columns) {
   const strip = surface(96, 24);
   const xmin = columns[0][0], xmax = columns.at(-1)[0];
@@ -55,8 +57,7 @@ function eyelashBrush(image, columns) {
   return strip.getImageData(0, 0, 96, 24);
 }
 
-// Rasterize a swept stroke once. The nearest point gives lengthwise and
-// crosswise texture coordinates continuously around bends and rounded ends.
+// 按曲线上最近的点计算笔画的纵横纹理坐标。
 function materialStroke(points, radius, brush) {
   const ctx = surface(area, area);
   const pixels = ctx.createImageData(area, area);
@@ -76,7 +77,7 @@ function materialStroke(points, radius, brush) {
         if (distance >= best[index] || distance > r) continue;
         best[index] = distance;
         const across = (py*dx-px*dy)/length;
-        // Mirroring the ends of the strip avoids a seam when the brush repeats.
+        // 首尾镜像衔接，避免重复笔触出现接缝。
         const u = Math.round(arc + along*length) % (2*(brush.width-1));
         const v = Math.round(clamp(.5+across/(2*radius),0,1)*(brush.height-1));
         const sample = 4*(v*brush.width + Math.min(u,2*(brush.width-1)-u));
@@ -93,6 +94,7 @@ function materialStroke(points, radius, brush) {
   return ctx.canvas;
 }
 
+// 将参数曲线等分取样并居中。
 function curve(steps, sample) {
   return Array.from({length:steps+1}, (_, i) => {
     const [x,y] = sample(i/steps);
@@ -100,17 +102,14 @@ function curve(steps, sample) {
   });
 }
 
-// Draw neutral whites from the same face texture, retaining the paper grain
-// or yarn weave. The same texture supplies a pink heart without covering the
-// original iris rim, lash or upper reflection.
+// 沿用面部纹理绘制眼白与爱心，保留原有虹膜和高光。
 function materialFill(context, clip, material, iris = null) {
   const rgba = material.data;
   const pixels = context.createImageData(area,area);
   for (let i=0;i<rgba.length;i+=4) {
     let shade = .21*rgba[i]+.72*rgba[i+1]+.07*rgba[i+2]-226;
     if (iris) {
-      // Local relief preserves the actual iris fibres without copying a second
-      // bright reflection or tinting a custom-colour iris into the pink motif.
+      // 只提取局部明暗，避免将瞳色和高光重复画到爱心上。
       const x = (i / 4) % area, y = Math.floor(i / 4 / area);
       if (x > 5 && x < area-6 && y > 5 && y < area-6) {
         const green = iris.data;
@@ -130,6 +129,7 @@ function materialFill(context, clip, material, iris = null) {
   context.globalCompositeOperation = 'source-over';
 }
 
+// 使用截取的睫毛纹理生成当前眼神。
 function symbolFor(name, eye) {
   const {right, brush, skin} = eye;
   if (name === 'spiral-eyes') {
@@ -140,7 +140,7 @@ function symbolFor(name, eye) {
     }),right?7.6:7.1,brush);
   }
   if (name === 'omurice') {
-    // The two branches meet at the same rounded corner, as on the original.
+    // 两条笔画在挤眼的同一圆角汇合。
     const mirror=right?-1:1;
     return materialStroke(curve(70,t=>{
       const u=t<.5?t*2:(1-t)*2;
@@ -175,13 +175,14 @@ function symbolFor(name, eye) {
   return ctx.canvas;
 }
 
+// 逐列记录可见像素的上下界，供眼形过渡时插值。
 function columnsOf(pixels, minAlpha = 3) {
   const {width,height,data}=pixels;
   const top=new Int16Array(width).fill(height), bottom=new Int16Array(width).fill(-1);
   let left=width,right=-1;
   for(let y=0;y<height;y++) for(let x=0;x<width;x++) {
     const i = 4 * (y * width + x), alpha = data[i + 3];
-    // Interpolate premultiplied colours so transparent pixels cannot make a dark fringe.
+    // 使用预乘颜色插值，防止透明边缘变黑。
     if (alpha < 255) {
       for (let c = 0; c < 3; c++) data[i + c] *= alpha / 255;
     }
@@ -192,8 +193,7 @@ function columnsOf(pixels, minAlpha = 3) {
   return {pixels,top,bottom,left,right};
 }
 
-// Extract only the lash plus its antialiasing. Straight bangs and cheek skin
-// are supplied by the per-hairstyle clean plate and stay stationary.
+// 只提取睫毛和抗锯齿边缘，刘海与面颊沿用静止底图。
 function closedInk(art,eye,closed) {
   const pixels=readCrop(art.whiteBlink,eye.x,eye.y,eye.width,eye.height);
   const skin=readCrop(art.whiteBlinkClean,eye.x,eye.y,eye.width,eye.height);
@@ -206,7 +206,7 @@ function closedInk(art,eye,closed) {
     const top=mix(a[1],b[1],t)-eye.y,bottom=mix(a[2],b[2],t)-eye.y;
     for(let y=0;y<eye.height;y++){
       const i=4*(y*eye.width+x);
-      // Keep the soft shadow of a paper or wool lash as it opens into a symbol.
+      // 保留卡纸和羊毛睫毛周围的柔和阴影。
       const distance = Math.max(first - ax, ax - last, top - y, y - bottom);
       if (distance >= 12) { pixels.data[i+3] = 0; continue; }
       const diff=Math.max(Math.abs(pixels.data[i]-skin.data[i]),
@@ -216,17 +216,16 @@ function closedInk(art,eye,closed) {
       pixels.data[i+3] *= alpha * (1 - ease(clamp((distance - 2) / 10, 0, 1)));
     }
   }
-  // Only the opaque lash defines the moving silhouette, not its soft shadow.
+  // 用不透明部分确定轮廓，排除投影。
   return columnsOf(pixels, 192);
 }
 
-// Each vertical section of the closed lash opens into one section of the
-// final mark. Both silhouettes share their boundaries throughout the change.
-// A normal iris is never visible behind the spiral or the chevron.
+// 逐列把闭眼睫毛过渡到目标眼形，防止原虹膜透出。
 function openSymbol(ctx, closed, target, t, eye) {
   const { width, height } = eye;
   const frame = ctx.createImageData(width, height);
   const left = mix(closed.left, target.left, t), right = mix(closed.right, target.right, t);
+  // 通过相邻列插值确定非整数位置的上下缘。
   const edge = (values, x) => mix(values[Math.floor(x)], values[Math.ceil(x)], x - Math.floor(x));
   for (let x = Math.ceil(left); x <= right; x++) {
     const u = (x - left) / Math.max(1, right - left);
@@ -235,7 +234,7 @@ function openSymbol(ctx, closed, target, t, eye) {
     const bt = edge(target.top, bx), bb = edge(target.bottom, bx);
     if (ab < at || bb < bt) continue;
     const top = mix(at, bt, t), bottom = mix(ab, bb, t);
-    // Shadows outside the silhouette keep their natural width during the morph.
+    // 过渡期间保持轮廓外投影的自然宽度。
     for (let y = Math.floor(top) - 12; y <= Math.ceil(bottom) + 12; y++) {
       const offset = y - clamp(y, top, bottom);
       const v = clamp((y - top) / Math.max(1, bottom - top), 0, 1);
@@ -255,7 +254,9 @@ function openSymbol(ctx, closed, target, t, eye) {
   ctx.putImageData(frame, 0, 0);
 }
 
+// 每张白衣立绘独立缓存材质、眼形与动作。
 export class WhiteExpressionEyes {
+  // 分别提取左右眼的虹膜、皮肤和睫毛。
   constructor(art) {
     this.art=art;
     this.eyes=EYE_ARTWORK.eyes.map((rect,index)=>{
@@ -272,6 +273,7 @@ export class WhiteExpressionEyes {
     });
   }
 
+  // 爱心叠在当前瞳孔上，其他眼形从闭眼姿态展开。
   draw(context,name,amount,time,displayWidth) {
     if(amount<=0)return;
     if(name!=='heart'&&amount<=.42){

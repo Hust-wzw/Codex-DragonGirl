@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { normalizeSettings } from '../src/core/settings.js';
 import { IdleActionCycle } from '../src/renderer/idle-action-cycle.js';
 
+// 模拟三次完整眨眼，检查前两次不会提前播放。
 function nextAction(cycle) {
   assert.equal(cycle.dueOnNextBlink, false);
   assert.equal(cycle.afterBlink(), null);

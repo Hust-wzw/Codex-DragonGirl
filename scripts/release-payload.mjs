@@ -98,7 +98,11 @@ async function releaseFiles(root, nativeExtension) {
 // 保留离线说明和音效出处链接，移除只用于仓库首页的海报引用。
 async function releaseReadme(root, name) {
   const text = await fs.readFile(path.join(root, name), 'utf8');
-  return text.replace(/^!\[[^\r\n]*\]\(assets\/readme\/[^)\r\n]+\)\r?\n/m, '');
+  // 两张画风和动作对比图仅在仓库中保存，随包说明提供对应版本的在线链接。
+  const version = await readReleaseVersion(root);
+  return text.replace(/^!\[[^\r\n]*\]\(assets\/readme\/[^)\r\n]+\)\r?\n/m, '')
+    .replace(/!?\[([^\]\r\n]+)\]\((assets\/readme\/white-[\w-]+\.webp)\)/g,
+      `[$1](https://github.com/InhamiRei/Codex-DragonGirl/blob/v${version}/$2)`);
 }
 
 // 用文件清单构建应用目录，避免整个目录复制把本机临时文件带进安装包。

@@ -148,12 +148,14 @@ async function verifyWhiteArtStyles(page, pet) {
   const select = page.locator('#dragon-white-art-style');
   const trigger = page.locator('button[data-select="dragon-white-art-style"]');
   const wardrobe = await openGearOptions(page, 'clothes', ...outfitNames);
+  // 使用衣柜的真实服饰按钮，避免绕过显示条件。
   const wear = (id) => wardrobe.getByRole('button', { name: DRAGON_OUTFITS.find(outfit => outfit.id === id).name, exact: true }).click();
   assert.ok(await trigger.isHidden());
   await assert.rejects(page.evaluate(() => window.dragonGirl.command('dragon-equipment',
     { slotId: 'white-art', itemId: 'knit' })), /找不到可切换的龙娘装备/);
   await wear('white');
   await trigger.waitFor({ state: 'visible' });
+  assert.equal(await page.locator('label[for="dragon-white-art-style"]').textContent(), '画风');
   const digests = new Set();
   for (const style of WHITE_ART_STYLES) {
     await trigger.click();

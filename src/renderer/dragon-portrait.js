@@ -68,6 +68,7 @@ export function loadDragonPortrait(asset, outfit = dragonOutfit(), requestedStyl
   if (loading) return loading;
   const style = hairstyles.get(asset);
   if (!style) return Promise.reject(new Error('未知的龙娘发型地址'));
+  // 白衣新画风按发型解码，共用最近三套缓存，失败时恢复同发型原画。
   if (material !== 'original') {
     const request = loadWhitePlate(material, style.id).then(canvas => {
       portraits.set(key, canvas);
