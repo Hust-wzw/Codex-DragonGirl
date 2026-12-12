@@ -1,6 +1,13 @@
 {
   "name": "한국어",
   "messages": {
+    "white-art.label": "흰옷 그림체",
+    "white-art.original": "원본",
+    "white-art.pencil": "굵은 색연필",
+    "white-art.papercut": "두꺼운 종이 공예",
+    "white-art.wool": "보송한 양모 펠트",
+    "white-art.knit": "촘촘한 니트 아플리케",
+    "white-art.enamel": "유선 칠보",
     "resets.both": "같은 날 두 유형",
     "resets.no-original-link": "원본 게시물 링크 없음",
     "resets.title": "리셋 추적",
@@ -200,6 +207,8 @@
     "ui.natural-blinking": "자연스러운 눈 깜빡임",
     "ui.built-in-companions-gently-blink-from-time": "기본 캐릭터가 가끔 부드럽게 눈을 깜빡입니다.",
     "ui.animated-expressions": "표정 애니메이션",
+    "ui.idle-action-cycle": "대기 동작 반복",
+    "ui.idle-action-cycle-help": "흰옷을 입은 드래곤걸은 대기 중 자연스럽게 눈을 세 번 깜빡일 때마다 눈을 뜬 채 0.9초간 기다린 후 다음 동작을 재생합니다. 울기, 기도, 하트 눈, 멍한 눈, 어지러운 눈, 오므라이스 순으로 반복합니다. 캐릭터를 클릭하면 대기 동작이 즉시 멈춥니다.",
     "ui.show-a-happy-expression-on-click-or": "클릭하거나 작업이 끝나면 기뻐하고, 작업이 실패하면 슬퍼합니다.",
     "ui.startup-mode": "시작 방식",
     "ui.follow-codex-to-show-dragongirl-when-it": "Codex를 열면 드래곤걸이 표시되고, Codex가 완전히 종료되면 숨겨집니다. 자동 시작 시 관리 창은 열리지 않습니다.",

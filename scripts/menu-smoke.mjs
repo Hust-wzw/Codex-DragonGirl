@@ -127,7 +127,10 @@ async function verifyOmuriceRender() {
     // 采样点按原画坐标换算，覆盖桌宠缩放和不同屏幕像素比。
     const sample = (x, y) => context.getImageData(Math.round(x * width / artwork.width),
       Math.round(y * height / artwork.height), 1, 1).data;
-    const eyes = [[548, 742], [765, 760]].every(([x, y]) => {
+    const fitted = !!document.getElementById('portrait').whiteBlinkShape;
+    // 白衣的两侧眯眼各取上下笔画的中部，避开缩小时只有半个像素的笔尖。
+    const marks = fitted ? [[487, 708], [487, 760], [833, 725], [833, 777]] : [[548, 742], [765, 760]];
+    const eyes = marks.every(([x, y]) => {
       const [r, g, b] = sample(x, y);
       return r < 65 && g < 65 && b < 90;
     });
@@ -239,16 +242,32 @@ async function verifyDragonEyeRender(name) {
   await until(() => page.evaluate(async ({ artwork, row }) => {
     const actual = document.getElementById('dragon-expression');
     if (actual.hidden) return false;
-    const atlas = new Image();
-    atlas.src = 'dragon://app/assets/characters/codex-dragon-girl-expressions.png';
-    await atlas.decode();
-    const [left, right] = artwork.eyes;
     const composite = new OffscreenCanvas(artwork.width, artwork.height);
     const context = composite.getContext('2d');
-    context.drawImage(document.getElementById('portrait'), 0, 0);
-    const top = row * right.height;
-    context.drawImage(atlas, 0, top, left.width, left.height, left.x, left.y, left.width, left.height);
-    context.drawImage(atlas, left.width, top, right.width, right.height, right.x, right.y, right.width, right.height);
+    const image = document.getElementById('portrait');
+    context.drawImage(image, 0, 0);
+    if (image.whiteBlinkShape && image.whiteBlinkClean) {
+      // 用当前发型的素材生成原尺寸参照，不再用通用图集覆盖白衣眼眶。
+      const { WhiteExpressionEyes } = await import('./white-expression-eyes.js');
+      const layer = new OffscreenCanvas(artwork.width, artwork.height);
+      new WhiteExpressionEyes(image).draw(layer.getContext('2d'), 'white-eyes', 1, 0, actual.clientWidth);
+      context.drawImage(layer, 0, 0);
+      // 独立验证两只白眼内部均无残留虹膜，避免相同绘制错误同时出现在参照和实际画面。
+      const ctx = actual.getContext('2d');
+      for (const [x, y] of [[465, 735], [509, 735], [811, 752], [855, 752]]) {
+        const [r, g, b] = ctx.getImageData(Math.floor(x * actual.width / artwork.width),
+          Math.floor(y * actual.height / artwork.height), 1, 1).data;
+        if (Math.min(r, g, b) < 220 || Math.max(r, g, b) - Math.min(r, g, b) > 18) return false;
+      }
+    } else {
+      const atlas = new Image();
+      atlas.src = 'dragon://app/assets/characters/codex-dragon-girl-expressions.png';
+      await atlas.decode();
+      const [left, right] = artwork.eyes;
+      const top = row * right.height;
+      context.drawImage(atlas, 0, top, left.width, left.height, left.x, left.y, left.width, left.height);
+      context.drawImage(atlas, left.width, top, right.width, right.height, right.x, right.y, right.width, right.height);
+    }
     const { width, height } = actual;
     const expected = new OffscreenCanvas(width, height).getContext('2d');
     expected.imageSmoothingQuality = 'high';
@@ -343,10 +362,18 @@ try {
       else await verifyDragonEyeRender(name);
     }
     if (name === 'prayer') {
-      // 等合掌到位，验收原画、原版眼睑和手部覆盖。
+      // 白衣合成整张立绘，其余服装只叠加眼睑。两种模式都只显示一层脸。
       await page.locator('#prayer-portrait').waitFor({ state: 'visible' });
       assert.equal(await page.locator('#prayer-hands').isVisible(), true);
-      assert.equal(await page.locator('#portrait').evaluate((image) => getComputedStyle(image).opacity), '1');
+      const prayer = await page.locator('#prayer-portrait').evaluate((canvas) => {
+        const base = document.getElementById('portrait');
+        const alpha = canvas.getContext('2d').getImageData(canvas.width * .5, canvas.height * .7, 1, 1).data[3];
+        return { fitted: !!base.whiteBlink, opacity: getComputedStyle(base).opacity, alpha,
+          width: canvas.width, displayWidth: Math.round(canvas.clientWidth * devicePixelRatio) };
+      });
+      assert.equal(prayer.opacity, prayer.fitted ? '0' : '1');
+      assert.ok(prayer.fitted ? prayer.alpha >= 250 : prayer.alpha === 0, '合掌画布没有正确覆盖脸颊');
+      if (prayer.fitted) assert.ok(Math.abs(prayer.width - prayer.displayWidth) <= 1, '合掌画布与显示分辨率不符');
       assert.equal(await page.locator('.eye-layer:not([hidden])').count(), 0, '祈祷期间仍在绘制眼区');
       await fs.mkdir(path.join(root, '.artifacts'), { recursive: true });
       await page.screenshot({ path: path.join(root, '.artifacts/prayer-menu.png'), omitBackground: true });

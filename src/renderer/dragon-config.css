@@ -1,3 +1,15 @@
+.dragon-white-style:not([hidden]) {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  color: var(--gear-card-text);
+  font-size: 14px;
+}
+.dragon-white-style .select-control {
+  width: min(13rem, 55%);
+}
 .companion-chooser {
   display: flex;
   flex-wrap: wrap;

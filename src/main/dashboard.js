@@ -20,6 +20,7 @@ import { AccountTests } from '../core/account-tests.js';
 import { extractTestHtml } from '../shared/account-tests.js';
 import { CHARACTERS } from '../shared/characters.js';
 import { DRAGON_GEAR, parseDragonEyeColor } from '../shared/dragon-gear.js';
+import { WHITE_ART_STYLES } from '../shared/white-art-style.js';
 import { kannaOutfit } from '../shared/kanna-outfits.js';
 import { findMaroOutfit } from '../shared/maro-outfits.js';
 import { resolveDashboardTheme } from '../shared/dashboard-theme.js';
@@ -442,6 +443,16 @@ export class Dashboard {
 
   // 只允许装备清单中的选项；固定部件无需写入设置。
   async selectDragonGear({ slotId, itemId, color } = {}) {
+    if (slotId === 'white-art') {
+      if (!WHITE_ART_STYLES.includes(itemId)) throw new Error(t('dashboard.dragongirl-accessory-not-found'));
+      const settings = await this.monitor.saveSettings((current) => {
+        if (current.characterId !== 'dragon' || current.characterAsset || current.dragonOutfitId !== 'white')
+          throw new Error(t('dashboard.dragongirl-accessory-not-found'));
+        return { ...current, whiteArtStyle: itemId };
+      }, { refreshUsage: false });
+      await this.updatePets();
+      return settings;
+    }
     const slot = DRAGON_GEAR.find(({ id }) => id === slotId);
     const item = slot?.choices.find(({ id }) => id === itemId);
     if (!slot?.setting || !item) throw new Error(t('dashboard.dragongirl-accessory-not-found'));
@@ -709,6 +720,7 @@ export class Dashboard {
             maroOutfitId: current.maroOutfitId,
             dragonHairstyleId: current.dragonHairstyleId,
             dragonOutfitId: current.dragonOutfitId,
+            whiteArtStyle: current.whiteArtStyle,
             dragonEyeId: current.dragonEyeId,
             dragonEyeColor: current.dragonEyeColor,
           }));

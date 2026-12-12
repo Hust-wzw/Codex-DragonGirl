@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 import { CHARACTERS, DEFAULT_CHARACTER_ASSET, KANNA_ASSET, KOKKORO_ASSET, MARO_ASSET } from '../src/shared/characters.js';
 import { DRAGON_HAIRSTYLES, DRAGON_OUTFITS } from '../src/shared/dragon-gear.js';
+import { WHITE_ART_STYLES } from '../src/shared/white-art-style.js';
 import { KANNA_OUTFITS } from '../src/shared/kanna-outfits.js';
 import { MARO_OUTFITS } from '../src/shared/maro-outfits.js';
 import { prepareHairstyleActions, verifyHairstyleActions } from './dragon-hairstyle-actions.mjs';
@@ -71,8 +72,11 @@ async function boot() {
   const env = { ...process.env, DRAGONGIRL_TEST: '1', DRAGONGIRL_MONITOR_TEST: '1',
     DRAGONGIRL_DATA_DIR: data, DRAGONGIRL_FIXTURE_HOME: home };
   delete env.ELECTRON_RUN_AS_NODE;
+  // 像素验收固定使用软件 2D 画布，避免不同窗口的 GPU 与 CPU 透明合成有舍入差异。
+  const args = ['--disable-accelerated-2d-canvas'];
+  if (!executablePath) args.push(root);
   application = await electron.launch({ ...(executablePath ? { executablePath } : {}),
-    args: executablePath ? [] : [root], env, timeout: 30000 });
+    args, env, timeout: 30000 });
   const [dashboard, pet] = await Promise.all(['dashboard.html', 'character.html'].map(waitForWindow));
   for (const page of [dashboard, pet]) {
     page.setDefaultTimeout(15000);
@@ -137,6 +141,42 @@ async function openGearOptions(page, id, ...names) {
   assert.deepEqual(await options.locator('.dragon-gear-option').allTextContents(), names);
   assert.equal(await page.locator('.dragon-slot[aria-expanded="true"]').count(), 1);
   return options;
+}
+
+// 通过实际选择器试穿，只有穿白衣时能更换画风。切回白衣时预览和桌宠一起恢复。
+async function verifyWhiteArtStyles(page, pet) {
+  const select = page.locator('#dragon-white-art-style');
+  const trigger = page.locator('button[data-select="dragon-white-art-style"]');
+  const wardrobe = await openGearOptions(page, 'clothes', ...outfitNames);
+  const wear = (id) => wardrobe.getByRole('button', { name: DRAGON_OUTFITS.find(outfit => outfit.id === id).name, exact: true }).click();
+  assert.ok(await trigger.isHidden());
+  await assert.rejects(page.evaluate(() => window.dragonGirl.command('dragon-equipment',
+    { slotId: 'white-art', itemId: 'knit' })), /找不到可切换的龙娘装备/);
+  await wear('white');
+  await trigger.waitFor({ state: 'visible' });
+  const digests = new Set();
+  for (const style of WHITE_ART_STYLES) {
+    await trigger.click();
+    const options = page.locator('#dragon-white-art-style-list [role="option"]');
+    assert.deepEqual(await options.evaluateAll(items => items.map(item => item.dataset.value)), WHITE_ART_STYLES);
+    await page.locator('#dragon-white-art-style-list [data-value="' + style + '"]').click();
+    const attrs = '[data-outfit="white"][data-white-art-style="' + style + '"]';
+    const preview = page.locator('#dragon-config-portrait' + attrs);
+    const portrait = pet.locator('#portrait' + attrs);
+    await preview.waitFor({ state: 'visible' });
+    await portrait.waitFor({ state: 'visible' });
+    const digest = await portraitDigest(preview);
+    assert.deepEqual(await portraitDigest(portrait), digest, style);
+    digests.add(digest.join(','));
+  }
+  assert.equal(digests.size, WHITE_ART_STYLES.length);
+  await wear('berry-lamb');
+  await pet.locator('#portrait[data-outfit="berry-lamb"][data-white-art-style="original"]').waitFor();
+  await trigger.waitFor({ state: 'hidden' });
+  await wear('white');
+  await pet.locator('#portrait[data-outfit="white"][data-white-art-style="enamel"]').waitFor();
+  await page.locator('#dragon-config-portrait[data-white-art-style="enamel"]').waitFor();
+  assert.equal(await select.inputValue(), 'enamel');
 }
 
 // 用衣柜内的 GPT 白衣作尺寸参照，核对节日缩略图从领口到下摆连续、居中且高度相近。
@@ -772,6 +812,7 @@ try {
   assert.equal(oldSettings.dragonEyeColor, '#73b29c');
   assert.equal(oldSettings.dragonHairstyleId, 'loose');
   assert.equal(oldSettings.dragonOutfitId, 'white');
+  assert.equal(oldSettings.whiteArtStyle, 'original');
   await waitForPortrait(pet, DEFAULT_CHARACTER_ASSET);
   await pet.locator('#portrait[data-tone="#73b29c"]').waitFor({ state: 'visible' });
   assert.equal(await pet.locator('#portrait-slot > img').count(), 0, '内置龙娘不应再加载一张隐藏底图');
@@ -1073,6 +1114,7 @@ try {
   const reopenedOptions = await openGearOptions(dashboard, 'eyes', 'GPT紫瞳', '自选瞳色');
   assert.equal(await reopenedOptions.getByLabel('自选瞳色', { exact: true }).inputValue(), custom);
   assert.equal(await reopenedOptions.locator('.dragon-color-picker').getAttribute('data-selected'), '');
+  await verifyWhiteArtStyles(dashboard, pet);
 
   await application.close();
   application = null;
